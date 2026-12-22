@@ -211,3 +211,7 @@ def test_model_cannot_invent_an_offer():
 def test_yes_in_english_moves_on():
     d, _ = fresh("Sorry, can we speak in English?"); t = d.handle(NLU("yes", slots={"lang": "en"}), "Yes, go ahead"); assert ids(t)[0] == "pitch1"
     assert rules("please send it.", "wa_c").intent == "yes" and (rules("मत भेज दो", "wa_c") or NLU()).intent != "yes"
+
+
+@pytest.mark.parametrize("t,q", [("ये बाद में EMI बढ़ा तो नहीं दोगे तुम लोग", "after3"), ("मतलब इसमें होगा क्या मेरा, थोड़ा समझाओ", "what"), ("वो तो सब बोलते हैं, फिर data बेच देते हैं", "privacy")])
+def test_script_covers_what_the_model_got_wrong(t, q): assert fallback(t, "employment").q == q

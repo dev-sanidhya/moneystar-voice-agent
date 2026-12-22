@@ -57,10 +57,15 @@ async def rig(monkeypatch, tmp_path):
     f = Fake(); app = web.Application()
     app.router.add_get("/A/STT/Realtime/", f.stt_ws); app.router.add_post("/A/TTS/", f.tts); app.router.add_post("/chat", f.chat)
     plivo = TestServer(app); await plivo.start_server()
-    monkeypatch.setattr(C, "SPEECH", "plivo"); monkeypatch.setattr(C, "PLIVO_ID", "A"); monkeypatch.setattr(C, "PLIVO_TOKEN", "t")
+    monkeypatch.setattr(C, "SPEECH", "plivo"); monkeypatch.setattr(C, "LLM_SPEAKS", False); monkeypatch.setattr(C, "RECORD_LINES", True); monkeypatch.setattr(C, "PLIVO_ID", "A"); monkeypatch.setattr(C, "PLIVO_TOKEN", "t")
     monkeypatch.setattr(C, "PLIVO_WS", str(plivo.make_url("")).rstrip("/")); monkeypatch.setattr(C, "PLIVO_HTTP", str(plivo.make_url("")).rstrip("/"))
     monkeypatch.setattr(C, "LLMS", [dict(name="a", key="k", url=str(plivo.make_url("/chat")), model="m", extra={}), dict(name="b", key="k", url=str(plivo.make_url("/chat")), model="m", extra={})])
     monkeypatch.setattr(C, "ROOT", tmp_path); (tmp_path / "web").mkdir()
+    from agent.speech import Voice
+    real = Voice.prewarm
+    async def only_what_is_needed(self, sirs=("sir", "ma'am"), progress=lambda d, n: None, lang="", pace=""):
+        if sirs == ("sir",) and not lang and not pace: await real(self, sirs, progress)     # one set is enough here: thousands of files per test choke the disk
+    monkeypatch.setattr(Voice, "prewarm", only_what_is_needed)
     srv = TestServer(server.make_app()); await srv.start_server()
     async with ClientSession() as h:
         for _ in range(400):
@@ -120,7 +125,8 @@ async def test_hesitation_waits(rig):
     await f.said("हाँ लेकिन"); await asyncio.sleep(0.6); assert len([m for m in c.msgs if m["t"] == "agent"]) == n
 
 
-async def test_llm_down_uses_rules_and_slow_llm_gets_a_filler(rig):
+async def test_llm_down_uses_rules_and_slow_llm_gets_a_filler(rig, monkeypatch):
+    monkeypatch.setattr(C, "FILLER_AFTER", 0.7)
     f, c = rig
     f.llm_fail = True
     await c.finish_playing(); await f.said("अभी मैं meeting में हूँ यार बाद में बात करते हैं प्लीज"); await c.agent("Kaunsa time best")
