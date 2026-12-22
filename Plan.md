@@ -1,0 +1,43 @@
+# Plan.md - MoneyStar voice agent
+
+## What and why
+Web demo on Wed 23 Dec 2026 for Sumit Chopra (MS Group / MoneyStar), ahead of a 3-month AI calling pilot (Rs 2/min, 1.5 lakh min/month).
+Stack agreed with Atharva: Plivo Mayna (STT) + Koyal (TTS) + GPT-6 Luna or Sarvam-105B.
+
+## Approach
+Script-locked state machine; the LLM only classifies and extracts; script audio is pre-generated. See README.md.
+Guardrail ideas carried over from ria-voice-agent (do-not-call final, hesitation is not yes, figures checked in code, honest AI disclosure).
+
+## Decisions
+- Cascaded stack, not Gemini Live: approved wording and the Rs 2/min price both need it.
+- Wording softened where the script promised too much: SCRIPT_CHANGES.md needs MoneyStar's approval.
+- Cost per call is only in calls/*.json, never on the demo screen.
+- Separate folder and repo, not part of the Agency repo.
+
+## State (22 Dec 2026, night)
+- Hardened the way ria-voice-agent was: gap list from Ria's bugs, code-level fixes, a test per bug, improvising customers, spoken calls, load test.
+- 237 offline tests. 26 LLM-played customers: 22 passed on the last full run; the other 4 pass after fixes (not all 26 rerun on the final code).
+- Load: 30 calls at once with fake services, all finished, no stalls.
+- Plivo connected (22 Dec, 21:45). Koyal first sound 0.07 to 0.17 s; Mayna final text about 0.2 s after speech; 8 of 8 test replies right; 97% of script words survive a Koyal to Mayna round trip.
+- Spoken calls on Plivo: typical reply 0.56 to 0.75 s with no LLM available (Groq and Gemini free quotas used up). Not yet timed with an LLM on the Plivo stack.
+- Test keys: Groq 8k tokens a minute per model and Gemini 503s make replies slow (up to 3.5 s) when several test calls run together.
+
+## Gemini to Plivo: what changes
+- Nothing in the flow, script, guardrails or page. agent/config.py switches when PLIVO_AUTH_TOKEN is set.
+- Transcription: gemini-transcribe-live-1 becomes Mayna (PlivoSTT). We detect the pause at 0.25 s and send Finalize; Plivo says about 0.2 s after that.
+- Voice: Mac voice becomes Koyal. Script lines are saved audio (about Rs 16 once); live lines stream.
+- To check with real keys: Mayna on Hinglish and names, on 8 kHz; Koyal's pronunciation of CIBIL, OD, BT, EMI, and of the English lines.
+
+## LLM choice (22 Dec, late)
+- Sanidhya chose GPT-6 Luna over Sarvam for the demo. No free route: OpenAI's free tier doesn't support Luna, and Vercel's free credit doesn't cover it. Cheapest is $5 of OpenAI credit.
+- Without that key the demo runs on Groq gpt-oss-20b (free, but 100 requests a day per model and 8k tokens a minute), then Gemini. Today's tests used all 100; they return slowly, about 4 an hour per model. Don't run test scripts on Groq before the demo. Compare speed with scripts/probe_models.
+
+- One paid key, not several free accounts: Groq's terms bar use 'intended to avoid incurring Fees' and sharing accounts. Scripted calls need about 1.3 LLM requests each (max 4), so one free key covers about 25 calls even at the max.
+- Script length in Koyal: opening 19 s, main pitch about 55 s. Suggest a shorter version to MoneyStar.
+
+## Next
+1. Sanidhya runs scripts/setup_keys.py (Plivo, and OpenAI if bought), restarts, waits for "Ready to call".
+2. check_hearing, check_accuracy openai, personas, simulate, simulate phone. Then a real microphone call and listen to every line.
+3. MoneyStar approves SCRIPT_CHANGES.md, including the English lines, and confirms it may use Bajaj's name.
+4. Pilot: ConVox SIP bridge, RM transfer, real WhatsApp sending, server in AWS Mumbai, Plivo auto-recharge and low-balance alert, shared do-not-call list with ConVox, monitoring.
+- Private repo: github.com/dev-sanidhya/moneystar-voice-agent (main), pushed as dev-sanidhya.
