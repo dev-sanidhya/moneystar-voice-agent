@@ -1,0 +1,411 @@
+"""One live call: turn taking, interruptions, latency, logging. Browser <-> this <-> Mayna / LLM / Koyal."""
+from __future__ import annotations
+import asyncio, copy, json, re, time, uuid
+from datetime import datetime
+from . import config as C, numbers as N
+from .dialogue import Dialogue, Turn
+from .nlu import Brain, NLU, STOPWORDS, is_backchannel, rules, toks
+from . import store
+from .script import DIGITS, DIGITS_EN, render
+from .speech import STT, Voice
+
+HESITANT = set("और aur तो toh to लेकिन lekin मतलब matlab कि ki मगर but and or या ya because क्योंकि um umm uh अम्म उम्म वो woh जो actually basically की का के में mein मेरी मेरा meri mera i my is था हम्म्म like".split())
+SHORT_ANSWER_END = {"में", "mein", "का", "की", "के", "ka", "ki"}
+COMPLETE = re.compile(r"(\?|है|हैं|हूँ|हूं|था|थी|hai|hoon|नहीं|दो|दीजिए|दीजिये|करना|चाहिए|रुपये|रुपए|हज़ार|हजार|लाख|thousand|lakh)\W*$", re.I)
+
+
+class Call:
+    def __init__(self, ws, http, voice: Voice, brain: Brain, title="sir", phone=""):
+        self.ws, self.voice, self.brain = ws, voice, brain
+        self.id = datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
+        self.dlg = Dialogue(title, phone)
+        self.stt = STT(http, self.on_stt, self.log)
+        self.t0 = time.perf_counter()
+        self.events: list[dict] = []
+        self.turns: list[dict] = []
+        self.latency: list[int] = []
+        # speaking
+        self.seq = 0
+        self.speaking = False
+        self.speak_task: asyncio.Task | None = None
+        self.sent_bytes = 0
+        self.play_start = 0.0
+        self.now_text = ""
+        self.end_after = False
+        # listening
+        self.pending = ""
+        self.speech_end: float | None = None
+        self.eval_task: asyncio.Task | None = None
+        self.user_talking = False
+        self.undo: tuple | None = None
+        self.early: tuple[str, str, asyncio.Task] | None = None  # (words, stage, thinking in progress)
+        self.last_activity = time.perf_counter()
+        self.silences = 0
+        self.patience = C.SILENCE_S
+        self.fillers = 0
+        self.done = asyncio.Event()
+        self.outcome: str | None = None
+        self.llm_calls = 0
+        self.phone = phone
+        self.interim = ""        # words heard but not final yet
+        self.saved = asyncio.Event()
+        self.broken = 0
+        self.warned = False
+
+    # ---- plumbing
+    def log(self, kind: str, data=None):
+        self.events.append({"t": round(time.perf_counter() - self.t0, 3), "kind": kind, **({"data": data} if data is not None else {})})
+
+    async def send(self, **kw):
+        try: await self.ws.send_str(json.dumps(kw, ensure_ascii=False))
+        except (ConnectionError, RuntimeError): self.finish("hangup")
+
+    def finish(self, outcome: str):
+        if not self.done.is_set():
+            self.outcome = self.outcome or outcome
+            self.stt.close()
+            self.done.set()
+
+    def remaining(self) -> float:
+        """Seconds of agent audio the customer has not heard yet."""
+        if not self.speaking: return 0.0
+        total = self.sent_bytes / 2 / C.OUT_RATE
+        return max(0.0, total - (time.perf_counter() - self.play_start)) if self.play_start else total
+
+    async def state(self):
+        d = self.dlg
+        lead = {k: v for k, v in d.lead.items() if k != "whatsapp"}
+        if d.lead.get("whatsapp"): lead["whatsapp"] = "..." + d.lead["whatsapp"][-4:]
+        await self.send(t="state", stage=d.stage, case=d.wa_stage, lead=lead, ended=d.ended)
+
+    # ---- speaking
+    async def say(self, turn: Turn, speech_end: float | None = None, meta: dict | None = None):
+        await self.stop_speaking()
+        if not turn.lines:
+            if turn.end: self.finish(turn.end)
+            return
+        self.seq += 1
+        self.speaking, self.sent_bytes, self.play_start = True, 0, 0.0
+        self.end_after = bool(turn.end)
+        if turn.end: self.outcome = turn.end
+        pairs = [self.dlg.text(l) for l in turn.lines]
+        self.now_text = " ".join(p[0] for p in pairs)
+        show = " ".join(p[1] for p in pairs)
+        rec = {"who": "agent", "lines": [l[0] for l in turn.lines], "text": N.redact(show), "t": round(time.perf_counter() - self.t0, 2), **(meta or {})}
+        self.turns.append(rec)
+        await self.send(t="agent", seq=self.seq, text=show)
+        self.speak_task = asyncio.create_task(self._speak(self.seq, [p[0] for p in pairs], speech_end, rec, turn.lines))
+        for a in turn.actions:
+            if a["type"] == "do_not_call": store.add_dnc(self.phone)
+            self.log("action", {**a, "to": "..." + a["to"][-4:]} if a.get("to", "")[-4:].isdigit() else a)
+            await self.send(t="action", **a)
+        await self.state()
+
+    async def _pcm(self, seq: int, pcm: bytes):
+        head = seq.to_bytes(4, "little")
+        for i in range(0, len(pcm), 48000):
+            await self.ws.send_bytes(head + pcm[i:i + 48000])
+        self.sent_bytes += len(pcm)
+
+    async def _speak(self, seq: int, texts: list[str], speech_end, rec, lines):
+        first = True
+
+        async def out(pcm):
+            nonlocal first
+            if first:
+                first = False
+                self.play_start = time.perf_counter()
+                if speech_end:
+                    ms = int((self.play_start - speech_end) * 1000)
+                    rec["latency_ms"] = ms
+                    self.latency.append(ms)
+                    await self.send(t="latency", ms=ms, by=rec.get("by"))
+            await self._pcm(seq, pcm)
+        gap = b"\0\0" * int(C.OUT_RATE * 0.12)
+        try:
+            for i, text in enumerate(texts):
+                b = self.voice.cached(text)
+                if b:
+                    await out(b)
+                else:
+                    spoke = False
+                    try:
+                        it = self.voice.stream(text).__aiter__()
+                        c = await asyncio.wait_for(it.__anext__(), C.TTS_FIRST_S)
+                        spoke = True
+                        await out(c)
+                        async for c in it: await out(c)
+                    except (ConnectionError, asyncio.CancelledError): raise
+                    except Exception as e:  # voice service failed on live text: saved audio instead of dead air
+                        self.log("tts_error", repr(e)[:200])
+                        if not spoke:
+                            for b in self.saved_audio(lines[i][0]): await out(b)
+                if i < len(texts) - 1: await out(gap)
+            await self.send(t="end_of_turn", seq=seq)
+            # the browser reports when playback really ended; this is the safety net if it doesn't
+            await asyncio.sleep(self.remaining() + 1.5)
+            if self.speaking and self.seq == seq: await self.played(seq)
+        except (ConnectionError, RuntimeError):
+            self.finish("hangup")
+
+    def saved_audio(self, line_id: str) -> list[bytes]:
+        en = self.dlg.en
+        say = lambda t: self.voice.cached(t) or b""
+        if line_id == "number_check":  # the number still has to be read back: digit by digit from saved clips
+            return [say((DIGITS_EN if en else DIGITS)[int(c)]) for c in self.dlg.alt] + [say(render("right", self.dlg.sir, en)[0])]
+        return [say(render({"callback_ok": "callback_saved"}.get(line_id, "q_advisor"), self.dlg.sir, en)[0])]
+
+    async def played(self, seq: int):
+        if seq != self.seq or not self.speaking: return
+        self.speaking = False
+        self.last_activity = time.perf_counter()
+        if self.end_after and not self.pending and not self.user_talking:
+            await asyncio.sleep(0.3)
+            if not self.speaking: self.finish(self.dlg.ended or "ended")
+
+    async def stop_speaking(self):
+        if self.speak_task and not self.speak_task.done(): self.speak_task.cancel()
+        if self.speaking:
+            self.speaking = False
+            await self.send(t="clear", seq=self.seq)
+
+    async def interrupt(self, why: str):
+        left = self.remaining()
+        if self.turns and self.turns[-1]["who"] == "agent":
+            total = self.sent_bytes / 2 / C.OUT_RATE or 1
+            self.turns[-1]["interrupted_at"] = f"{max(0, min(100, round(100 * (1 - left / total))))}%"
+        self.log("interrupted", why)
+        await self.stop_speaking()
+
+    # ---- listening
+    def echo(self, text: str) -> bool:
+        """Is this our own voice coming back through laptop speakers?"""
+        w = [x for x in toks(text) if len(x) > 1]
+        if len(w) < 3: return False
+        mine = set(toks(self.now_text))
+        return sum(x in mine for x in w) / len(w) >= 0.8
+
+    async def on_stt(self, kind: str, d: dict):
+        try: await self._on_stt(kind, d)
+        except (ConnectionError, asyncio.CancelledError): raise
+        except Exception as e: self.log("bug", f"on_stt {e!r}"[:300])   # one bad message must not deafen the call
+
+    async def oops(self, e: Exception):
+        """A bug while deciding the reply. The customer hears "sorry, not clear" and the same question, never silence."""
+        self.log("bug", repr(e)[:300])
+        self.pending, self.broken = "", self.broken + 1
+        self.early = None
+        await self.say(self.dlg.stuck() if self.broken >= 3 else self.dlg.retry())
+
+    async def _on_stt(self, kind: str, d: dict):
+        now = time.perf_counter()
+        if kind == "fatal":
+            self.log("fatal", self.stt.fatal)
+            await self.send(t="error", message="Speech recognition stopped. Check the Plivo balance and keys, then start again.")
+            if not self.dlg.ended:
+                await self.say(self.dlg.stuck("technical_error"))       # we can't hear them, but they still get a goodbye
+            return
+        if kind == "SpeechStarted":
+            self.user_talking, self.last_activity = True, now
+            if self.speaking: await self.send(t="duck", on=True)
+            return
+        if kind == "SpeechStopped":
+            self.user_talking, self.last_activity = False, now
+            if self.speaking: await self.send(t="duck", on=False)
+            return
+        if kind == "UtteranceEnd":
+            self.user_talking = False
+            if self.pending and not (self.eval_task and not self.eval_task.done()): self.schedule(0)
+            return
+        if kind != "Results": return
+        alt = d["channel"]["alternatives"][0]
+        text = (alt.get("transcript") or "").strip()
+        if not toks(text): return
+        self.last_activity = now
+        final = d.get("is_final")
+        if self.speaking and self.play_start:
+            if self.echo(text):
+                if final: self.log("echo_ignored", text[:80])
+                return
+            w = toks(text)
+            strong = any(x in STOPWORDS for x in w) or len(w) >= 2
+            if is_backchannel(text) and not (final and self.remaining() < 1.5):
+                if final: self.log("backchannel", text)
+                return
+            if strong or final: await self._barge(text)
+            else: return
+        elif self.speaking and not self.play_start:
+            await self._barge(text)
+        # the customer is still going: whatever we were about to say is out of date
+        if self.eval_task and not self.eval_task.done(): self.eval_task.cancel()
+        self.interim = "" if final else text
+        if not final:
+            if C.EARLY_THINK: self.think((self.pending + " " + text).strip(), 0.12)
+            return await self.send(t="heard", text=N.redact((self.pending + " " + text).strip()), final=False)
+        self.pending = (self.pending + " " + text).strip()
+        words = alt.get("words") or []
+        end_s = words[-1]["end"] if words else d.get("start", 0) + d.get("duration", 0)
+        self.speech_end = self.stt.wall(end_s) or now
+        await self.send(t="heard", text=N.redact(self.pending), final=False)
+        if d.get("speech_final") or d.get("from_finalize"): self.schedule(self.hold(self.pending))
+
+    async def _barge(self, text: str):
+        heard = time.perf_counter() - self.play_start if self.play_start else 0
+        u = self.undo
+        await self.interrupt(text[:60])
+        # they hadn't finished: we jumped in on a pause. Take the turn back and join the two halves.
+        if u and heard < 1.0 and not self.dlg.ended:
+            self.dlg, self.pending = u[0], (u[1] + " " + self.pending).strip()
+            for _ in range(2):
+                if self.turns: self.turns.pop()
+            self.log("rejoined", N.redact(u[1]))
+            await self.send(t="rejoin")
+        self.undo = None
+
+    def hold(self, text: str) -> float:
+        w = toks(text)
+        st = self.dlg.stage
+        if st == "alt_number":
+            return 0.15 if N.phone(self.dlg.alt + N.digits(text)) else 1.3
+        # "TCS में" and "HDFC का" are whole answers, not half sentences
+        if w and w[-1] in HESITANT and not (st in ("company", "loans") and w[-1] in SHORT_ANSWER_END): return C.HOLD_HESITANT
+        if st in ("wa_a", "wa_b", "wa_c", "wa_other", "alt_confirm", "loans") and is_backchannel(text): return C.HOLD_CONSENT
+        if len(w) <= 3 and rules(text, st): return C.HOLD_COMPLETE
+        if rules(text, st) or COMPLETE.search(text): return C.HOLD_SENTENCE
+        return C.HOLD_DEFAULT
+
+    def think(self, text: str, wait: float = 0) -> asyncio.Task:
+        """One understanding per wording. A partial transcript that matches the final one has already done the work."""
+        key = " ".join(toks(text))
+        if self.early and self.early[:2] == (key, self.dlg.stage) and not self.early[2].cancelled(): return self.early[2]
+        if self.early: self.early[2].cancel()
+
+        async def go():
+            if wait: await asyncio.sleep(wait)
+            last = " ".join(self.dlg.text(l)[1] for l in self.dlg.last)
+            return await self.brain.understand(text, self.dlg.stage, last, self.dlg.known(), self.log)
+        self.early = (key, self.dlg.stage, asyncio.create_task(go()))
+        return self.early[2]
+
+    def schedule(self, hold: float):
+        if self.eval_task and not self.eval_task.done(): self.eval_task.cancel()
+        self.eval_task = asyncio.create_task(self._evaluate(self.pending, hold))
+
+    async def _evaluate(self, text: str, hold: float):
+        """Think during the pause, speak after it. If the customer resumes, this task is cancelled and nothing has changed."""
+        t = time.perf_counter()
+        think = self.think(text)
+        try:
+            await asyncio.sleep(hold)
+            wait = max(0.05, C.FILLER_AFTER - (time.perf_counter() - t))
+            done, _ = await asyncio.wait([think], timeout=wait)
+            if not done and not self.dlg.ended:
+                b = self.voice.cached(render(("filler1", "filler2")[self.fillers % 2], self.dlg.sir, self.dlg.en)[0])
+                self.fillers += 1
+                if b:
+                    self.log("filler")
+                    await self.ws.send_bytes((0).to_bytes(4, "little") + b)
+            u: NLU = await think
+            self.early = None
+        except asyncio.CancelledError:
+            think.cancel()
+            raise
+        except ConnectionError:
+            return self.finish("hangup")
+        except Exception as e:
+            return await self.oops(e)
+        try: await asyncio.shield(self._commit(text, u))
+        except (ConnectionError, asyncio.CancelledError): raise
+        except Exception as e: await self.oops(e)
+
+    async def _commit(self, text: str, u: NLU):
+        self.pending = ""
+        self.silences = 0
+        if u.src not in ("rule", "fallback"): self.llm_calls += 1
+        self.undo = (copy.deepcopy(self.dlg), text)
+        self.turns.append({"who": "customer", "text": N.redact(text), "intent": u.intent, "q": u.q, "slots": u.slots, "by": u.src, "think_ms": u.ms,
+                           "t": round(time.perf_counter() - self.t0, 2)})
+        await self.send(t="heard", text=N.redact(text), final=True)
+        turn = self.dlg.handle(u, text)
+        self.patience = C.HOLD_SILENCE_S if u.intent == "hold" else C.SILENCE_S
+        if turn.actions: self.undo = None
+        await self.say(turn, self.speech_end, {"by": u.src})
+
+    # ---- lifecycle
+    async def watchdog(self):
+        while not self.done.is_set():
+            await asyncio.sleep(0.25)
+            try: await self._watch()
+            except (ConnectionError, asyncio.CancelledError): raise
+            except Exception as e: self.log("bug", f"watchdog {e!r}"[:300])
+
+    async def _watch(self):
+            now = time.perf_counter()
+            busy = self.speaking or self.user_talking or self.pending or (self.eval_task and not self.eval_task.done())
+            if now - self.t0 > C.MAX_CALL_S and not self.warned and not self.dlg.ended and not self.speaking:
+                self.warned = True
+                await self.say(self.dlg.timeup())
+            elif now - self.t0 > C.MAX_CALL_S + 45:
+                self.finish("time_limit")
+            elif (self.pending or self.interim) and not self.speaking and not (self.eval_task and not self.eval_task.done()) and now - self.last_activity > 2:
+                self.log("lost_final", self.interim[:60])  # the recogniser never sent the final words: use what we have
+                self.pending, self.interim, self.user_talking = (self.pending + " " + self.interim).strip(), "", False
+                self.speech_end = None
+                self.schedule(0)
+            elif self.user_talking and now - self.last_activity > 12:
+                self.user_talking = False  # noise, not speech: no words for 12 s
+            elif not busy and not self.dlg.ended and now - self.last_activity > self.patience:
+                self.silences += 1
+                self.patience = C.SILENCE_S
+                self.last_activity = now
+                await self.say(self.dlg.silence(self.silences))
+            elif not busy and self.dlg.ended and now - self.last_activity > 3:
+                self.finish(self.dlg.ended)
+
+    async def run(self):
+        stt = asyncio.create_task(self.stt.run())
+        dog = None
+        try:
+            await self.send(t="connected", id=self.id)
+            await self.say(self.dlg.open())
+            dog = asyncio.create_task(self.watchdog())
+            pump = asyncio.create_task(self._pump())
+            await self.done.wait()
+            pump.cancel()
+        finally:
+            for t in (dog, self.speak_task, self.eval_task, self.early and self.early[2]):
+                if t: t.cancel()
+            self.stt.close()
+            try: await asyncio.wait_for(stt, 2)
+            except (asyncio.TimeoutError, asyncio.CancelledError): stt.cancel()
+            try: self.save()
+            except Exception as e: print("could not save the call log:", repr(e))
+            self.saved.set()
+            await self.send(t="ended", outcome=self.outcome, seconds=round(time.perf_counter() - self.t0), lead={k: v for k, v in self.dlg.lead.items()})
+
+    async def _pump(self):
+        async for m in self.ws:
+            if m.type == 2:  # binary mic audio
+                if 0 < len(m.data) <= 65536: self.stt.feed(m.data)
+            elif m.type == 1:
+                try: d = json.loads(m.data)
+                except ValueError: continue
+                if not isinstance(d, dict): continue
+                if d.get("t") == "hangup": return self.finish("customer_hangup")
+                if d.get("t") == "played" and isinstance(d.get("seq"), int): await self.played(d["seq"])
+        self.finish("hangup")
+
+    def save(self):
+        lat = sorted(self.latency)
+        spoken = sum(len(t["text"]) for t in self.turns if t["who"] == "agent")
+        mask = lambda n: "..." + n[-4:] if n[-4:].isdigit() else n
+        lead = {k: (mask(v) if k == "whatsapp" else N.redact(v) if isinstance(v, str) else v) for k, v in self.dlg.lead.items()}
+        out = {"id": self.id, "outcome": self.outcome, "seconds": round(time.perf_counter() - self.t0, 1), "lead": lead, "actions": [{**a, "to": mask(a["to"])} if "to" in a else a for a in self.dlg.actions],
+               "latency_ms": {"p50": lat[len(lat) // 2], "max": lat[-1], "all": self.latency} if lat else None,
+               "usage": {"stt_seconds": round(self.stt.billed, 1), "stt_inr": round(self.stt.billed / 3600 * 9, 3),
+                         "tts_chars_if_not_cached": spoken, "tts_inr_if_not_cached": round(spoken / 1000 * 0.65, 3), "llm_calls": self.llm_calls},
+               "turns": self.turns, "events": self.events}
+        p = C.ROOT / "calls"
+        p.mkdir(exist_ok=True)
+        (p / f"{self.id}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str))
+        (p / f"{self.id}.json").chmod(0o600)
