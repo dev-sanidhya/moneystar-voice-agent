@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MoneyStar AI calling demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,400..800&family=Mukta:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--cover:#0d4f4a;--cover2:#0a3f3b;--page:#e6f1ea;--rule:#b4d3c3;--ink:#14235c;--soft:#50608f;--stamp:#8a2a86;--white:#fff;--warn:#a5341c;
+ --head:"Anek Latin",Mukta,"Kohinoor Devanagari",sans-serif;--body:Mukta,"Kohinoor Devanagari",system-ui,sans-serif}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;background:var(--cover);color:var(--ink);font:400 17px/1.5 var(--body);display:grid;grid-template-rows:auto 1fr;min-height:100dvh}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:18px 32px 14px;color:var(--page)}
+.name{font:750 27px/1 var(--head);font-stretch:112%}
+.note{font-size:16px;color:#b9d8cd}
+main{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(360px,1fr);margin:0 24px 24px;min-height:0;background:var(--page);border-radius:10px;overflow:hidden}
+.talk{display:grid;grid-template-rows:1fr auto;min-height:0;background:var(--white)}
+.log{overflow-y:auto;padding:28px 32px 12px;display:flex;flex-direction:column;gap:14px;scroll-behavior:smooth}
+.intro{margin:auto 0;max-width:31ch}
+.intro h1{font:700 clamp(34px,4.1vw,54px)/1.04 var(--head);font-stretch:88%;margin:0 0 14px;text-wrap:balance}
+.intro p{margin:0;font-size:19px;color:var(--soft);max-width:44ch}
+.m{max-width:min(62ch,86%)}
+.m p{margin:0}
+.a{align-self:flex-start}
+.c{align-self:flex-end;background:var(--ink);color:#fff;padding:8px 16px;border-radius:16px 16px 3px 16px}
+.c.live{background:#dfe4f3;color:var(--ink)}
+.a.cut p{color:var(--soft)}
+.meta{font-size:14px;color:var(--soft)}
+.dock{border-top:1px solid var(--rule);padding:16px 32px 20px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+button{font:650 19px/1 var(--head);border:0;border-radius:999px;padding:17px 30px;background:var(--cover);color:#fff;cursor:pointer}
+button:hover{background:var(--cover2)}button:disabled{background:#8aa8a2;cursor:default}
+button.end{background:var(--warn)}button.end:hover{background:#86270f}
+:focus-visible{outline:3px solid var(--stamp);outline-offset:3px}
+label{display:flex;flex-direction:column;font-size:14px;color:var(--soft);line-height:1.3}
+input,select{font:500 17px var(--body);color:var(--ink);border:0;border-bottom:2px solid var(--rule);background:transparent;padding:4px 2px;width:150px}
+select{width:86px}
+canvas{height:44px;flex:1;min-width:120px}
+.who{font-weight:600;min-width:9ch}
+.incall .pre,body:not(.incall) .cur{display:none}
+.book{position:relative;min-height:0;overflow-y:auto;padding:28px 30px 24px;border-left:7px double var(--cover)}
+.book h2{font:700 25px/1.1 var(--head);margin:0 0 10px}
+dl{margin:0}
+dl div{display:grid;grid-template-columns:132px 1fr;gap:12px;border-bottom:1px solid var(--rule);padding:9px 0 7px;min-height:45px}
+dt{color:var(--soft)}dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+dd.new{animation:print .7s steps(14)}
+@keyframes print{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+.stamp{position:absolute;right:26px;top:14px;border:4px solid var(--stamp);outline:1.5px solid var(--stamp);outline-offset:3px;color:var(--stamp);font:800 25px/1 var(--head);padding:11px 15px 8px;border-radius:6px;transform:rotate(-7deg);opacity:.88;mix-blend-mode:multiply;animation:hit .28s cubic-bezier(.2,1.4,.5,1)}
+@keyframes hit{from{transform:rotate(-7deg) scale(1.9);opacity:0}}
+.wa{margin-top:22px}.wa h2{font-size:20px}
+.bub{background:#fff;border-radius:3px 12px 12px 12px;padding:11px 15px;max-width:42ch;white-space:pre-line}
+[hidden]{display:none!important}
+@media(max-width:860px){body{display:block}main{display:block;margin:0 10px 10px}header{padding:14px 18px}.talk{height:74dvh}.log,.dock{padding-left:18px;padding-right:18px}.book{border-left:0;border-top:7px double var(--cover)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header><span class="name">MoneyStar</span><span class="note" id="note" role="status"></span></header>
+<main>
+ <section class="talk" aria-label="Call">
+  <div class="log" id="log" aria-live="polite"><div class="intro"><h1>Sumit is ready to call you</h1><p>Answer like a customer would. Interrupt him, ask about rates, say you're busy, or give a salary below ₹75,000.</p></div></div>
+  <div class="dock">
+   <button id="go" disabled>Start call</button>
+   <label class="pre">Customer<select id="title"><option value="sir">Sir</option><option value="ma'am">Ma'am</option></select></label>
+   <label class="pre">Mobile number (optional)<input id="phone" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="98xxxxxxxx"></label>
+   <span class="cur who" id="who"></span><canvas class="cur" id="wave" aria-hidden="true"></canvas>
+  </div>
+ </section>
+ <aside class="book" aria-label="Customer record">
+  <h2>Customer record</h2><div class="stamp" id="stamp" hidden></div>
+  <dl id="dl"></dl>
+  <div class="wa" id="wa" hidden><h2>WhatsApp message</h2><div class="bub" id="bub"></div><p class="meta">Preview only. Nothing is sent in this demo.</p></div>
+ </aside>
+</main>
+<script>
+const $=i=>document.getElementById(i),log=$('log');
+const ROWS=[['employment','Work'],['salary','Monthly salary'],['company','Company'],['loan','Running loan'],['emi','Monthly EMI'],['plan','Offer'],['next','Next step']];
+$('dl').innerHTML=ROWS.map(([k,l])=>`<div><dt>${l}</dt><dd id="r-${k}"></dd></div>`).join('');
+const put=(k,v)=>{const e=$('r-'+k);v=v||'';if(e.textContent!==v){e.textContent=v;e.classList.remove('new');void e.offsetWidth;if(v)e.classList.add('new')}};
+const inr=n=>'₹'+Number(n).toLocaleString('en-IN');
+const JOB={salaried:'Salaried',self_employed:'Self-employed',housewife:'Homemaker',student:'Student',retired:'Retired',unemployed:'Not working',other:'Other'};
+const OFFER={wa_a:'Overdraft plan with balance transfer',wa_b:'Fresh loan, self-apply link',wa_c:'Multi-bank application form'};
+const END={qualified:'Qualified',link_sent:'Link sent',form_sent:'Form sent',callback:'Call back',not_interested:'Not interested',do_not_call:'Do not call',wrong_number:'Wrong number',declined_whatsapp:'No WhatsApp',no_response:'No response',bad_line:'Bad line',abusive:'Closed',ended_by_customer:'Closed',customer_hangup:'Hung up',hangup:'Hung up',time_limit:'Advisor to call',technical_error:'Call dropped',voicemail:'Voicemail',server_restart:'Call dropped'};
+const WA={salary_slip_request:'Hello, this is MoneyStar.\nPlease share your latest salary slip here so we can check your exact eligibility for the Flexi Overdraft plan.\nNever share an OTP, PIN or card number with anyone.',
+ loan_application_link:'Hello, this is MoneyStar.\nHere is your loan application link:\n[application link]\nCheck your offer, and go ahead only if you like it.',
+ multi_bank_form_link:'Hello, this is MoneyStar.\nHere is your application form for offers from multiple banks:\n[form link]\nLog in and fill in your details to see your options.'};
+const WORKLET=`
+class Mic extends AudioWorkletProcessor{constructor(){super();this.r=sampleRate/16000;this.p=0;this.s=0;this.n=0;this.b=new Int16Array(320);this.i=0}
+ process(x){const c=x[0][0];if(!c)return true;for(const v of c){this.s+=v;this.n++;this.p+=1;if(this.p>=this.r){this.p-=this.r;const a=this.s/this.n;this.s=0;this.n=0;this.b[this.i++]=Math.max(-1,Math.min(1,a))*32767;if(this.i===320){this.port.postMessage(this.b.slice().buffer);this.i=0}}}return true}}
+registerProcessor('mic',Mic);
+class Out extends AudioWorkletProcessor{constructor(){super();this.q=[];this.o=0;this.g=1;this.tg=1;this.port.onmessage=e=>{const d=e.data;if(d.clear){this.q=[];this.o=0}else if('duck'in d)this.tg=d.duck?.3:1;else this.q.push(d)}}
+ process(_,out){const c=out[0][0];for(let i=0;i<c.length;i++){this.g+=(this.tg-this.g)*.002;let h=this.q[0];while(h&&h.end!==undefined){this.port.postMessage({played:h.end});this.q.shift();this.o=0;h=this.q[0]}
+  if(!h){c[i]=0;continue}c[i]=h.pcm[this.o++]/32768*this.g;if(this.o>=h.pcm.length){this.q.shift();this.o=0}}for(let k=1;k<out[0].length;k++)out[0][k].set(c);return true}}
+registerProcessor('out',Out);`;
+let ws,ctxIn,ctxOut,mic,out,an,live,lastA,seqNow=0,playing=false,raf;
+const el=(cls,text)=>{const d=document.createElement('div');d.className='m '+cls;const p=document.createElement('p');p.textContent=text;d.append(p);log.append(d);log.scrollTop=1e9;return d};
+const foot=(d,t)=>{let f=d.querySelector('.meta');if(!f){f=document.createElement('div');f.className='meta';d.append(f)}f.textContent=t};
+const note=t=>$('note').textContent=t;
+
+async function poll(){if(document.body.classList.contains('incall'))return setTimeout(poll,2000);
+ try{const h=await(await fetch('/health')).json();$('go').disabled=!h.ready;note(h.ready?'Ready to call':h.note)}catch{$('go').disabled=true;note('Server is not running')}
+ setTimeout(poll,$('go').disabled?1200:8000)}
+poll();
+
+async function start(){
+ $('go').disabled=true;let st;
+ try{st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}})}
+ catch{note('Allow the microphone for this page, then start the call again');$('go').disabled=false;return}
+ mic=st;log.innerHTML='';$('stamp').hidden=$('wa').hidden=true;ROWS.forEach(([k])=>put(k,''));
+ const u=URL.createObjectURL(new Blob([WORKLET],{type:'text/javascript'}));
+ ctxIn=new AudioContext();ctxOut=new AudioContext({sampleRate:24000,latencyHint:'interactive'});
+ await Promise.all([ctxIn.audioWorklet.addModule(u),ctxOut.audioWorklet.addModule(u)]);
+ out=new AudioWorkletNode(ctxOut,'out',{numberOfInputs:0,outputChannelCount:[1]});out.connect(ctxOut.destination);
+ out.port.onmessage=e=>{if(e.data.played===seqNow)playing=false;send({t:'played',seq:e.data.played})};
+ const m=new AudioWorkletNode(ctxIn,'mic'),src=ctxIn.createMediaStreamSource(st);an=ctxIn.createAnalyser();an.fftSize=1024;src.connect(an);src.connect(m);
+ m.port.onmessage=e=>{if(ws&&ws.readyState===1)ws.send(e.data)};
+ const q=new URLSearchParams({title:$('title').value,phone:$('phone').value.replace(/\D/g,'')});
+ ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/call?'+q);ws.binaryType='arraybuffer';
+ ws.onmessage=on;ws.onclose=()=>stop();ws.onerror=()=>note('The connection to the server failed');
+ document.body.classList.add('incall');$('go').textContent='End call';$('go').classList.add('end');$('go').disabled=false;note('On call');draw()}
+const send=o=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))};
+function stop(){if(!ctxIn)return;mic.getTracks().forEach(t=>t.stop());ctxIn.close();ctxOut.close();ctxIn=null;cancelAnimationFrame(raf);
+ if(live){live.remove();live=null}document.body.classList.remove('incall');$('go').textContent='Start call';$('go').classList.remove('end');playing=false;poll()}
+$('go').onclick=()=>{if(document.body.classList.contains('incall')){send({t:'hangup'});setTimeout(()=>ws&&ws.close(),600)}else start()};
+
+function on(e){
+ if(typeof e.data!=='string'){const seq=new DataView(e.data).getUint32(0,true);if(seq&&seq<seqNow)return;if(seq)playing=true;out.port.postMessage({pcm:new Int16Array(e.data.slice(4))});return}
+ const d=JSON.parse(e.data);
+ if(d.t==='agent'){seqNow=d.seq;lastA=el('a',d.text)}
+ else if(d.t==='end_of_turn')out.port.postMessage({end:d.seq});
+ else if(d.t==='clear'){out.port.postMessage({clear:1});out.port.postMessage({duck:false});playing=false;if(lastA)lastA.classList.add('cut')}
+ else if(d.t==='duck')out.port.postMessage({duck:d.on});
+ else if(d.t==='latency'){if(lastA)foot(lastA,`Replied in ${(d.ms/1000).toFixed(2)} s`)}
+ else if(d.t==='heard'){if(!live)live=el('c live','');live.firstChild.textContent=d.text;log.scrollTop=1e9;if(d.final){live.classList.remove('live');live=null}}
+ else if(d.t==='rejoin'){if(lastA)lastA.remove();const c=log.querySelectorAll('.c:not(.live)');if(c.length)c[c.length-1].remove()}
+ else if(d.t==='state'){const L=d.lead;put('employment',JOB[L.employment]);put('salary',L.salary?inr(L.salary):L.salary_band?(L.salary_band==='above'?'Above ₹75,000':'Below ₹75,000'):'');
+  put('company',L.company);put('loan',L.has_loan===true?(L.lenders||'Yes'):L.has_loan===false?'None':'');put('emi',L.emi?inr(L.emi):'');put('plan',OFFER[d.case]);if(L.callback)put('next','Call back: '+L.callback)}
+ else if(d.t==='action'){if(d.type==='whatsapp'){$('bub').textContent=WA[d.template];$('wa').hidden=false;put('next',d.template==='salary_slip_request'?'Waiting for salary slip':'Customer applies online')}
+  if(d.type==='cancel_whatsapp'){$('wa').hidden=true;put('next','WhatsApp cancelled')}if(d.type==='do_not_call')put('next','Never call again');if(d.type==='advisor_callback')put('next','Loan advisor to call: '+d.when)}
+ else if(d.t==='ended'){$('stamp').textContent=END[d.outcome]||'Closed';$('stamp').hidden=false}
+ else if(d.t==='error'){el('a',d.message)}}
+
+function draw(){const c=$('wave'),g=c.getContext('2d'),b=new Uint8Array(1024);const f=()=>{raf=requestAnimationFrame(f);if(!ctxIn)return;const r=devicePixelRatio;c.width=c.clientWidth*r;c.height=44*r;an.getByteTimeDomainData(b);
+  g.strokeStyle='#14235c';g.lineWidth=2*r;g.beginPath();for(let i=0;i<b.length;i+=4){const x=i/b.length*c.width,y=c.height/2+(b[i]-128)/128*c.height*1.3;i?g.lineTo(x,y):g.moveTo(x,y)}g.stroke();
+  $('who').textContent=playing?'Sumit speaking':'Listening'};f()}
+</script>
+</body>
+</html>
