@@ -12,9 +12,10 @@ PLIVO_TOKEN = env("PLIVO_AUTH_TOKEN", "")
 PLIVO_WS = env("PLIVO_WS", "wss://api.plivo.com/v1/Account")
 PLIVO_HTTP = env("PLIVO_HTTP", "https://api.plivo.com/v1/Account")
 
-VOICES = {"Aman": "OmziUEKO4d83QuGMo3bP", "Ishaan": "nzWUWk5ShuIYGSosxESk"}  # Koyal male Hindi voices
-VOICE = env("VOICE", "Aman")
+VOICES = {"Ritika": "Hiqcy02wuf8a4sCMcdNO", "Meera": "6uWzc4xFj31t4jNJUaED"}  # Koyal female Hindi voices (the script is written for a woman)
+VOICE = env("VOICE", "Ritika")
 PACE = float(env("PACE", "1.05"))
+PACES = {"": PACE, "fast": float(env("PACE_FAST", "1.2")), "slow": float(env("PACE_SLOW", "0.92"))}   # Koyal allows 0.7 to 1.2
 GEMINI_KEY = env("GEMINI_API_KEY", "")
 # Plivo (Mayna + Koyal) as soon as its token is set. Until then, for testing: Gemini transcription and the Mac's Hindi voice.
 SPEECH = env("SPEECH", "plivo" if PLIVO_TOKEN else "test")
@@ -25,22 +26,23 @@ IN_RATE = 16000
 LLMS = [
     dict(name="openai", key=env("OPENAI_API_KEY", ""), url="https://api.openai.com/v1/chat/completions",
          model=env("OPENAI_MODEL", "gpt-6-luna"),
-         extra={"reasoning_effort": "none", "max_completion_tokens": 300, "response_format": {"type": "json_object"}}),
+         extra={"reasoning_effort": "none", "max_completion_tokens": 450, "response_format": {"type": "json_object"}}),
     dict(name="sarvam", key=env("SARVAM_API_KEY", ""), url="https://api.sarvam.ai/v2/chat/completions",
-         model=env("SARVAM_MODEL", "sarvam-105b"), extra={"reasoning_effort": None, "max_tokens": 300, "temperature": 0}),
+         model=env("SARVAM_MODEL", "sarvam-105b"), extra={"reasoning_effort": None, "max_tokens": 450, "temperature": 0}),
     dict(name="groq", key=env("GROQ_API_KEY", ""), url="https://api.groq.com/openai/v1/chat/completions",
          model=env("GROQ_MODEL", "openai/gpt-oss-20b"),
-         extra={"reasoning_effort": "low", "max_completion_tokens": 300, "temperature": 0,
+         extra={"reasoning_effort": "low", "max_completion_tokens": 450, "temperature": 0,
                 "response_format": {"type": "json_object"}}),
     dict(name="groq2", key=env("GROQ_API_KEY", ""), url="https://api.groq.com/openai/v1/chat/completions",
          model="openai/gpt-oss-120b",
-         extra={"reasoning_effort": "low", "max_completion_tokens": 300, "temperature": 0,
+         extra={"reasoning_effort": "low", "max_completion_tokens": 450, "temperature": 0,
                 "response_format": {"type": "json_object"}}),
     dict(name="gemini", key=env("GEMINI_API_KEY", ""), url="https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
          model=env("GEMINI_MODEL", "gemini-3.5-flash-lite"),
          extra={"reasoning_effort": env("GEMINI_EFFORT", "minimal"), "max_tokens": 400, "temperature": 0, "response_format": {"type": "json_object"}}),
 ]
 LLM_HEDGE_S = float(env("LLM_HEDGE_S", "0.9"))    # no answer by now: also ask the backup
+LLM_SURE_S = float(env("LLM_SURE_S", "1.6"))      # keyword rules already have a clear answer: wait only this long for the LLM
 LLM_TIMEOUT_S = float(env("LLM_TIMEOUT_S", "3.0"))  # then fall back to keyword rules
 
 # Start thinking on partial words, before the final transcript. Off on Groq's free tier, where extra calls hit the limit.

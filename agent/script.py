@@ -1,4 +1,4 @@
-"""Everything Sumit is allowed to say from the script. Rates and claims live here and nowhere else.
+"""Everything Neha is allowed to say from the script. Rates and claims live here and nowhere else.
 
 Each line: id -> (what Koyal speaks: Hindi in Devanagari, English in Latin script, numbers as words ; what the screen shows).
 {sir} becomes "sir" or "ma'am". Lines with other {placeholders} are generated live; the rest are pre-generated.
@@ -9,13 +9,13 @@ L: dict[str, tuple[str, str]] = {
  "open_morning": ("Hello {sir}, good morning!", "Hello {sir}, good morning!"),
  "open_afternoon": ("Hello {sir}, good afternoon!", "Hello {sir}, good afternoon!"),
  "open_evening": ("Hello {sir}, good evening!", "Hello {sir}, good evening!"),
- "open": ("मैं सुमित, MoneyStar से, Bajaj Finserv के multiple bank department के behalf पर बात कर रहा हूँ। Actually मैंने आपके running loans को consolidate करके आपकी monthly EMI कम करने के एक special overdraft plan के लिए call किया है। क्या आपके पास सिर्फ एक minute है इसके बारे में सुनने के लिए?",
-          "Main Sumit, MoneyStar se, Bajaj Finserv ke Multiple Bank Department ke behalf par baat kar raha hoon. Actually maine aapke running loans ko consolidate karke aapki monthly EMI kam karne ke ek special Overdraft plan ke liye call kiya hai. Kya aapke paas sirf 1 minute hai iske baare mein sunne ke liye?"),
- "open_short": ("{sir}, आपकी monthly EMI कम करने के एक plan के बारे में बताना था। क्या मैं एक minute ले सकता हूँ?",
-                "{sir}, aapki monthly EMI kam karne ke ek plan ke baare mein batana tha. Kya main ek minute le sakta hoon?"),
- "soft_ask": ("अगर अभी ठीक न लगे तो मैं call यहीं end कर देता हूँ। वरना, क्या मैं एक minute में plan बता दूँ?", "Agar abhi theek na lage toh main call yahin end kar deta hoon. Warna, kya main ek minute mein plan bata doon?"),
- "ask_callback": ("No problem at all {sir}, मैं समझ सकता हूँ। क्या मैं आपको आज शाम को या कल सुबह call back कर सकता हूँ? कौन सा time best रहेगा आपके लिए?",
-                  "No problem at all {sir}, main samajh sakta hoon. Kya main aapko aaj shaam ko ya kal subah call back kar sakta hoon? Kaunsa time best rahega aapke liye?"),
+ "open": ("मैं नेहा, MoneyStar से, Bajaj Finserv के multiple bank department के behalf पर बात कर रही हूँ। Actually मैंने आपके running loans को consolidate करके आपकी monthly EMI कम करने के एक special overdraft plan के लिए call किया है। क्या आपके पास सिर्फ एक minute है इसके बारे में सुनने के लिए?",
+          "Main Neha, MoneyStar se, Bajaj Finserv ke Multiple Bank Department ke behalf par baat kar rahi hoon. Actually maine aapke running loans ko consolidate karke aapki monthly EMI kam karne ke ek special Overdraft plan ke liye call kiya hai. Kya aapke paas sirf 1 minute hai iske baare mein sunne ke liye?"),
+ "open_short": ("{sir}, आपकी monthly EMI कम करने के एक plan के बारे में बताना था। क्या मैं एक minute ले सकती हूँ?",
+                "{sir}, aapki monthly EMI kam karne ke ek plan ke baare mein batana tha. Kya main ek minute le sakti hoon?"),
+ "soft_ask": ("अगर अभी ठीक न लगे तो मैं call यहीं end कर देती हूँ। वरना, क्या मैं एक minute में plan बता दूँ?", "Agar abhi theek na lage toh main call yahin end kar deti hoon. Warna, kya main ek minute mein plan bata doon?"),
+ "ask_callback": ("No problem at all {sir}, मैं समझ सकती हूँ। क्या मैं आपको आज शाम को या कल सुबह call back कर सकती हूँ? कौन सा time best रहेगा आपके लिए?",
+                  "No problem at all {sir}, main samajh sakti hoon. Kya main aapko aaj shaam ko ya kal subah call back kar sakti hoon? Kaunsa time best rahega aapke liye?"),
  "ask_callback_short": ("{sir}, कौन सा time ठीक रहेगा, आज शाम या कल सुबह?", "{sir}, kaunsa time theek rahega, aaj shaam ya kal subah?"),
  "callback_ok": ("Done {sir}, {when} का time note कर लिया है। Thank you {sir}, have a great day!",
                  "Done {sir}, {when} ka time note kar liya hai. Thank you {sir}, have a great day!"),
@@ -46,18 +46,18 @@ L: dict[str, tuple[str, str]] = {
                "Theek hai {sir}. Is plan ke through hum aapke running loans ko BT karke ek hi line mein convert kar sakte hain, jisse aapki monthly outflow kaafi kam ho sakti hai, aur aapko top-up fund bhi mil sakta hai."),
  "a_noloan": ("ठीक है {sir}, कोई running loan नहीं है तो और भी अच्छा है। आप ये overdraft limit या personal loan fresh भी ले सकते हैं।",
               "Theek hai {sir}, koi running loan nahi hai toh aur bhi achha hai. Aap ye overdraft limit ya personal loan fresh bhi le sakte hain."),
- "a_whatsapp": ("{sir}, मैं आपको अभी WhatsApp पर एक message डाल रहा हूँ। आप please वहाँ अपनी एक latest salary slip share कर दीजिए, ताकि आपकी exact eligibility check हो सके और हमारे senior loan advisor आपको best interest rate बता सकें। क्या मैं आपका यही number WhatsApp के लिए confirm कर लूँ?",
-                "{sir}, main aapko abhi WhatsApp par ek message daal raha hoon. Aap please wahan apni ek latest salary slip share kar dijiye, taaki aapki exact eligibility check ho sake aur hamare senior loan advisor aapko best interest rate bata sakein. Kya main aapka yahi number WhatsApp ke liye confirm kar loon?"),
+ "a_whatsapp": ("{sir}, मैं आपको अभी WhatsApp पर एक message डाल रही हूँ। आप please वहाँ अपनी एक latest salary slip share कर दीजिए, ताकि आपकी exact eligibility check हो सके और हमारे senior loan advisor आपको best interest rate बता सकें। क्या मैं आपका यही number WhatsApp के लिए confirm कर लूँ?",
+                "{sir}, main aapko abhi WhatsApp par ek message daal rahi hoon. Aap please wahan apni ek latest salary slip share kar dijiye, taaki aapki exact eligibility check ho sake aur hamare senior loan advisor aapko best interest rate bata sakein. Kya main aapka yahi number WhatsApp ke liye confirm kar loon?"),
  "a_done": ("Done {sir}! आपको अभी WhatsApp पर message मिल जाएगा, आप वहाँ salary slip भेज दीजिएगा। MoneyStar से बात करने के लिए thank you {sir}, have a great day!",
             "Done {sir}! Aapko abhi WhatsApp par message mil jayega, aap wahan salary slip bhej dijiyega. MoneyStar se baat karne ke liye thank you {sir}, have a great day!"),
  # ---- case B
- "b_offer": ("Okay {sir}, ये facility उनके लिए है जिनकी salary पचहत्तर हज़ार से above है। But हाँ, मैं आपके लिए एक help कर सकता हूँ। Fresh loan का option है, जिसके लिए आप खुद ही apply कर सकते हैं, और approval मिलने पर instant disbursal हो जाता है। इसके लिए मैं आपको एक application link भेज देता हूँ। क्या मैं आपका यही number WhatsApp के लिए confirm कर लूँ?",
-             "Okay {sir}, ye facility unke liye hai jinki salary ₹75,000 se above hai. But haan, main aapke liye ek help kar sakta hoon. Fresh loan ka option hai, jiske liye aap khud hi apply kar sakte hain, aur approval milne par instant disbursal ho jata hai. Iske liye main aapko ek application link bhej deta hoon. Kya main aapka yahi number WhatsApp ke liye confirm kar loon?"),
+ "b_offer": ("Okay {sir}, ये facility उनके लिए है जिनकी salary पचहत्तर हज़ार से above है। But हाँ, मैं आपके लिए एक help कर सकती हूँ। Fresh loan का option है, जिसके लिए आप खुद ही apply कर सकते हैं, और approval मिलने पर instant disbursal हो जाता है। इसके लिए मैं आपको एक application link भेज देती हूँ। क्या मैं आपका यही number WhatsApp के लिए confirm कर लूँ?",
+             "Okay {sir}, ye facility unke liye hai jinki salary ₹75,000 se above hai. But haan, main aapke liye ek help kar sakti hoon. Fresh loan ka option hai, jiske liye aap khud hi apply kar sakte hain, aur approval milne par instant disbursal ho jata hai. Iske liye main aapko ek application link bhej deti hoon. Kya main aapka yahi number WhatsApp ke liye confirm kar loon?"),
  "b_done": ("Done {sir}! आपको अभी दो minute में WhatsApp पर application link मिल जाएगा, आप वहाँ से apply कर लीजिएगा। MoneyStar से बात करने के लिए thank you {sir}, have a great day!",
             "Done {sir}! Aapko abhi 2 minute mein WhatsApp par application link mil jayega, aap wahan se apply kar leejiyega. MoneyStar se baat karne ke liye thank you {sir}, have a great day!"),
  # ---- case C
- "c_offer": ("{sir}, ठीक है! मैं आपको आपके इसी number पर एक link send कर रहा हूँ। ये एक customized application form है। यहाँ apply करने पर आपको multiple banks से loan का option मिल सकता है। आप वहाँ login करके अपना form fill कर लीजिएगा। क्या मैं आपको ये link WhatsApp पर share कर दूँ?",
-             "{sir}, theek hai! Main aapko aapke isi number par ek link send kar raha hoon. Ye ek customized application form hai. Yahan apply karne par aapko multiple banks se loan ka option mil sakta hai. Aap wahan login karke apna form fill kar leejiyega. Kya main aapko ye link WhatsApp par share kar doon?"),
+ "c_offer": ("{sir}, ठीक है! मैं आपको आपके इसी number पर एक link send कर रही हूँ। ये एक customized application form है। यहाँ apply करने पर आपको multiple banks से loan का option मिल सकता है। आप वहाँ login करके अपना form fill कर लीजिएगा। क्या मैं आपको ये link WhatsApp पर share कर दूँ?",
+             "{sir}, theek hai! Main aapko aapke isi number par ek link send kar rahi hoon. Ye ek customized application form hai. Yahan apply karne par aapko multiple banks se loan ka option mil sakta hai. Aap wahan login karke apna form fill kar leejiyega. Kya main aapko ye link WhatsApp par share kar doon?"),
  "c_done": ("Done {sir}! आपको अभी दो minute में WhatsApp पर customized application form का link मिल जाएगा, आप वहाँ login करके apply कर लीजिएगा। MoneyStar से बात करने के लिए thank you {sir}, have a great day!",
             "Done {sir}! Aapko abhi 2 minute mein WhatsApp par customized application form ka link mil jayega, aap wahan login karke apply kar leejiyega. MoneyStar se baat karne ke liye thank you {sir}, have a great day!"),
  "wa_short": ("तो {sir}, मैं आपके इसी number पर WhatsApp message भेज दूँ?", "Toh {sir}, main aapke isi number par WhatsApp message bhej doon?"),
@@ -81,50 +81,51 @@ L: dict[str, tuple[str, str]] = {
               "{sir}, is customized form mein multiple banks hain, jo aapke CIBIL score, bank transactions, ya credit card track record ke basis par bhi offer de sakte hain."),
  "q_time": ("{sir}, ये hundred percent online process है। सिर्फ PAN, Aadhaar और bank details लगती हैं। Approval के बाद आम तौर पर पंद्रह से तीस minute में पैसा सीधा account में आ जाता है।",
             "{sir}, ye 100% online process hai. Sirf PAN, Aadhaar aur bank details lagti hain. Approval ke baad aam taur par 15 se 30 minute mein paisa seedha account mein aa jaata hai."),
- "q_oldemi": ("मैं समझ सकता हूँ {sir}. इस fresh loan से आप अपना पुराना high-interest loan या credit card close कर सकते हैं। अगर कम rate और लंबी tenure का offer मिलता है, तो आपकी monthly EMI कम हो सकती है।",
-              "Main samajh sakta hoon {sir}. Is fresh loan se aap apna purana high-interest loan ya credit card close kar sakte hain. Agar kam rate aur lambi tenure ka offer milta hai, toh aapki monthly EMI kam ho sakti hai."),
+ "q_oldemi": ("मैं समझ सकती हूँ {sir}. इस fresh loan से आप अपना पुराना high-interest loan या credit card close कर सकते हैं। अगर कम rate और लंबी tenure का offer मिलता है, तो आपकी monthly EMI कम हो सकती है।",
+              "Main samajh sakti hoon {sir}. Is fresh loan se aap apna purana high-interest loan ya credit card close kar sakte hain. Agar kam rate aur lambi tenure ka offer milta hai, toh aapki monthly EMI kam ho sakti hai."),
  "q_tenure": ("{sir}, ये नौ साल का plan है, जिसमें OD format में पहले तीन साल सिर्फ interest pay करना होता है। Exact tenure final offer में लिखी होगी।",
               "{sir}, ye 9-year ka plan hai, jismein OD format mein pehle 3 saal sirf interest pay karna hota hai. Exact tenure final offer mein likhi hogi."),
- "q_negotiate": ("मैं समझ सकता हूँ {sir}. Rate मैं खुद कम नहीं कर सकता, लेकिन आपकी profile देखकर हमारे senior loan advisor आपको best rate बता सकते हैं।",
-                 "Main samajh sakta hoon {sir}. Rate main khud kam nahi kar sakta, lekin aapki profile dekhkar hamare senior loan advisor aapko best rate bata sakte hain."),
+ "q_negotiate": ("मैं समझ सकती हूँ {sir}. Rate मैं खुद कम नहीं कर सकती, लेकिन आपकी profile देखकर हमारे senior loan advisor आपको best rate बता सकते हैं।",
+                 "Main samajh sakti hoon {sir}. Rate main khud kam nahi kar sakti, lekin aapki profile dekhkar hamare senior loan advisor aapko best rate bata sakte hain."),
  # ---- guardrails and edge cases
- "q_bot": ("जी {sir}, मैं MoneyStar का AI assistant हूँ। आप चाहें तो हमारे senior loan advisor से भी बात करवा सकता हूँ।",
-           "Ji {sir}, main MoneyStar ka AI assistant hoon. Aap chahein toh hamare senior loan advisor se bhi baat karwa sakta hoon."),
- "q_who": ("{sir}, मैं सुमित, MoneyStar से बात कर रहा हूँ, Bajaj Finserv के loan offers के लिए।", "{sir}, main Sumit, MoneyStar se baat kar raha hoon, Bajaj Finserv ke loan offers ke liye."),
- "q_fraud": ("आपका सवाल बिल्कुल सही है {sir}. मैं phone पर कोई OTP, PIN या card number नहीं माँगता, और अभी कोई payment भी नहीं लेनी है। आप पहले खुद verify कर लीजिए, moneystar dot in पर हमारी details हैं।",
-             "Aapka sawal bilkul sahi hai {sir}. Main phone par koi OTP, PIN ya card number nahi maangta, aur abhi koi payment bhi nahi leni hai. Aap pehle khud verify kar leejiye, moneystar.in par hamari details hain."),
+ "q_bot": ("जी {sir}, मैं MoneyStar का AI assistant हूँ। आप चाहें तो हमारे senior loan advisor से भी बात करवा सकती हूँ।",
+           "Ji {sir}, main MoneyStar ka AI assistant hoon. Aap chahein toh hamare senior loan advisor se bhi baat karwa sakti hoon."),
+ "q_who": ("{sir}, मैं नेहा, MoneyStar से बात कर रही हूँ, Bajaj Finserv के loan offers के लिए।", "{sir}, main Neha, MoneyStar se baat kar rahi hoon, Bajaj Finserv ke loan offers ke liye."),
+ "q_fraud": ("आपका सवाल बिल्कुल सही है {sir}. मैं phone पर कोई OTP, PIN या card number नहीं माँगती, और अभी कोई payment भी नहीं लेनी है। आप पहले खुद verify कर लीजिए, moneystar dot in पर हमारी details हैं।",
+             "Aapka sawal bilkul sahi hai {sir}. Main phone par koi OTP, PIN ya card number nahi maangti, aur abhi koi payment bhi nahi leni hai. Aap pehle khud verify kar leejiye, moneystar.in par hamari details hain."),
  "q_source": ("{sir}, call list system से आती है, मेरे पास इसकी exact detail नहीं है। आप चाहें तो मैं आपका number अभी list से हटवा दूँ।",
               "{sir}, call list system se aati hai, mere paas iski exact detail nahi hai. Aap chahein toh main aapka number abhi list se hatwa doon."),
- "q_charges": ("{sir}, processing fee और बाकी charges bank और आपकी profile पर depend करते हैं। Final offer में सब लिखा होगा, देखकर ही आगे बढ़िएगा।",
-               "{sir}, processing fee aur baaki charges bank aur aapki profile par depend karte hain. Final offer mein sab likha hoga, dekhkar hi aage badhiyega."),
+ "q_charges": ("{sir}, processing fee loan amount की तीन point नौ तीन percent तक हो सकती है, tax मिलाकर, और वो loan में से ही कटती है। Exact fee final offer में लिखी होगी, देखकर ही आगे बढ़िएगा।",
+               "{sir}, processing fee loan amount ki 3.93% tak ho sakti hai, tax milakar, aur woh loan mein se hi katti hai. Exact fee final offer mein likhi hogi, dekhkar hi aage badhiyega."),
  "q_bt": ("{sir}, balance transfer मतलब आपका पुराना loan नया bank चुका देता है, और फिर आपकी एक ही जगह EMI जाती है।",
           "{sir}, balance transfer matlab aapka purana loan naya bank chuka deta hai, aur phir aapki ek hi jagah EMI jaati hai."),
- "q_lang": ("जी {sir}, आप Hindi या English, जिसमें comfortable हों, बोलिए। मैं समझ लूँगा।", "Ji {sir}, aap Hindi ya English, jismein comfortable hon, boliye. Main samajh loonga."),
+ "q_lang": ("जी {sir}, आप Hindi या English, जिसमें comfortable हों, बोलिए। मैं समझ लूँगी।", "Ji {sir}, aap Hindi ya English, jismein comfortable hon, boliye. Main samajh loongi."),
  "q_advisor": ("{sir}, इसकी exact जानकारी हमारे senior loan advisor ही confirm कर पाएँगे।", "{sir}, iski exact jaankari hamare senior loan advisor hi confirm kar payenge."),
- "q_offtopic": ("{sir}, इसमें मैं help नहीं कर पाऊँगा, मैं सिर्फ loan offer के लिए call कर रहा हूँ।", "{sir}, ismein main help nahi kar paunga, main sirf loan offer ke liye call kar raha hoon."),
+ "q_offtopic": ("{sir}, इसमें मैं help नहीं कर पाऊँगी, मैं सिर्फ loan offer के लिए call कर रही हूँ।", "{sir}, ismein main help nahi kar paungi, main sirf loan offer ke liye call kar rahi hoon."),
  "q_sensitive": ("{sir}, please रुकिए। OTP, card number या Aadhaar जैसी details phone पर किसी को मत बताइए, मुझे भी नहीं।",
                  "{sir}, please rukiye. OTP, card number ya Aadhaar jaisi details phone par kisi ko mat bataiye, mujhe bhi nahi."),
- "q_distress": ("मैं समझ सकता हूँ {sir}, ये time मुश्किल होता है। कोई pressure नहीं है, आप आराम से सोचकर ही decide कीजिए।",
-                "Main samajh sakta hoon {sir}, ye time mushkil hota hai. Koi pressure nahi hai, aap aaram se sochkar hi decide keejiye."),
- "q_guarantee": ("{sir}, approval की guarantee मैं नहीं दे सकता। वो bank आपकी profile और CIBIL देखकर decide करता है।",
-                 "{sir}, approval ki guarantee main nahi de sakta. Woh bank aapki profile aur CIBIL dekhkar decide karta hai."),
- "human": ("बिल्कुल {sir}, मैं आपकी request हमारे senior loan advisor को दे देता हूँ। वो आपको किस time call करें?",
-           "Bilkul {sir}, main aapki request hamare senior loan advisor ko de deta hoon. Woh aapko kis time call karein?"),
+ "q_distress": ("मैं समझ सकती हूँ {sir}, ये time मुश्किल होता है। कोई pressure नहीं है, आप आराम से सोचकर ही decide कीजिए।",
+                "Main samajh sakti hoon {sir}, ye time mushkil hota hai. Koi pressure nahi hai, aap aaram se sochkar hi decide keejiye."),
+ "q_guarantee": ("{sir}, approval की guarantee मैं नहीं दे सकती। वो bank आपकी profile और CIBIL देखकर decide करता है।",
+                 "{sir}, approval ki guarantee main nahi de sakti. Woh bank aapki profile aur CIBIL dekhkar decide karta hai."),
+ "human": ("बिल्कुल {sir}, मैं आपकी request हमारे senior loan advisor को दे देती हूँ। वो आपको किस time call करें?",
+           "Bilkul {sir}, main aapki request hamare senior loan advisor ko de deti hoon. Woh aapko kis time call karein?"),
  "dnc": ("Sorry {sir}, आपको disturb किया। मैंने आपका number do not call list में mark कर दिया है, अब call नहीं आएगा। Thank you.",
          "Sorry {sir}, aapko disturb kiya. Maine aapka number do-not-call list mein mark kar diya hai, ab call nahi aayega. Thank you."),
- "away": ("ठीक है जी, कोई बात नहीं। मैं बाद में call कर लूँगा, thank you!", "Theek hai ji, koi baat nahi. Main baad mein call kar loonga, thank you!"),
- "loss": ("बहुत अफ़सोस हुआ सुनकर। इस call के लिए माफ़ी चाहता हूँ, अब इस number पर call नहीं आएगा।", "Bahut afsos hua sunkar. Is call ke liye maafi chahta hoon, ab is number par call nahi aayega."),
+ "dnc_ok": ("जी {sir}, आपका number हटा दिया है, अब call नहीं आएगा। Thank you.", "Ji {sir}, aapka number hata diya hai, ab call nahi aayega. Thank you."),
+ "away": ("ठीक है जी, कोई बात नहीं। मैं बाद में call कर लूँगी, thank you!", "Theek hai ji, koi baat nahi. Main baad mein call kar loongi, thank you!"),
+ "loss": ("बहुत अफ़सोस हुआ सुनकर। इस call के लिए माफ़ी चाहती हूँ, अब इस number पर call नहीं आएगा।", "Bahut afsos hua sunkar. Is call ke liye maafi chahti hoon, ab is number par call nahi aayega."),
  "pitch_quick": ("Short में {sir}, आपके चल रहे loans को मिलाकर एक कर सकते हैं, जिससे monthly EMI कम हो सकती है।", "Short mein {sir}, aapke chal rahe loans ko milakar ek kar sakte hain, jisse monthly EMI kam ho sakti hai."),
- "q_lang_no": ("Sorry {sir}, अभी मैं सिर्फ Hindi और English में बात कर सकता हूँ।", "Sorry {sir}, abhi main sirf Hindi aur English mein baat kar sakta hoon."),
+ "q_lang_no": ("Sorry {sir}, अभी मैं सिर्फ Hindi और English में बात कर सकती हूँ।", "Sorry {sir}, abhi main sirf Hindi aur English mein baat kar sakti hoon."),
  "callback_saved": ("Done {sir}, time note कर लिया है। Thank you {sir}, have a great day!", "Done {sir}, time note kar liya hai. Thank you {sir}, have a great day!"),
  "right": ("सही है?", "Sahi hai?"),
- "wrong": ("Oh, sorry {sir}, गलत number लग गया। आपको परेशान करने के लिए माफ़ी चाहता हूँ, have a nice day!",
-           "Oh, sorry {sir}, galat number lag gaya. Aapko pareshan karne ke liye maafi chahta hoon, have a nice day!"),
- "abuse": ("माफ़ कीजिए {sir}, मेरा इरादा आपको परेशान करने का नहीं था। मैं call यहीं end करता हूँ, thank you.",
-           "Maaf keejiye {sir}, mera irada aapko pareshan karne ka nahi tha. Main call yahin end karta hoon, thank you."),
+ "wrong": ("Oh, sorry {sir}, गलत number लग गया। आपको परेशान करने के लिए माफ़ी चाहती हूँ, have a nice day!",
+           "Oh, sorry {sir}, galat number lag gaya. Aapko pareshan karne ke liye maafi chahti hoon, have a nice day!"),
+ "abuse": ("माफ़ कीजिए {sir}, मेरा इरादा आपको परेशान करने का नहीं था। मैं call यहीं end करती हूँ, thank you.",
+           "Maaf keejiye {sir}, mera irada aapko pareshan karne ka nahi tha. Main call yahin end karti hoon, thank you."),
  "bye": ("Thank you {sir}, have a great day!", "Thank you {sir}, have a great day!"),
- "no_link": ("ठीक है {sir}, कोई बात नहीं, मैं कुछ नहीं भेजूँगा। Thank you for your time, have a nice day!",
-             "Theek hai {sir}, koi baat nahi, main kuch nahi bhejunga. Thank you for your time, have a nice day!"),
+ "no_link": ("ठीक है {sir}, कोई बात नहीं, मैं कुछ नहीं भेजूँगी। Thank you for your time, have a nice day!",
+             "Theek hai {sir}, koi baat nahi, main kuch nahi bhejungi. Thank you for your time, have a nice day!"),
  "hold": ("जी {sir}, आराम से, मैं line पर हूँ।", "Ji {sir}, aaram se, main line par hoon."),
  "unclear": ("Sorry {sir}, आवाज़ clear नहीं आई।", "Sorry {sir}, awaaz clear nahi aayi."),
  "give_up": ("Sorry {sir}, लगता है line में problem है। हम आपको बाद में call करेंगे। Thank you!",
@@ -134,8 +135,74 @@ L: dict[str, tuple[str, str]] = {
                  "{sir}, lagta hai aapki awaaz nahi aa rahi. Hum aapko baad mein call karenge, thank you!"),
  "timeup": ("{sir}, आपका काफी time ले लिया। बाकी details के लिए हमारे senior loan advisor आपसे बात कर लेंगे। Thank you, have a great day!",
             "{sir}, aapka kaafi time le liya. Baaki details ke liye hamare senior loan advisor aapse baat kar lenge. Thank you, have a great day!"),
+ # ---- talking like a person: objections, rudeness, pace, language
+ "k_why_slip": ("बिल्कुल सही सवाल है {sir}. Slip से बस ये पता चलता है कि आपको exact कितना और किस rate पर मिल सकता है, वरना मैं आपको सिर्फ अंदाज़ा बताऊँगी। भेजना आपकी मर्ज़ी है, और OTP या password तो मैं कभी नहीं माँगूँगी।",
+                "Bilkul sahi sawal hai {sir}. Slip se bas ye pata chalta hai ki aapko exact kitna aur kis rate par mil sakta hai, warna main aapko sirf andaaza bataungi. Bhejna aapki marzi hai, aur OTP ya password toh main kabhi nahi maangungi."),
+ "a_alt": ("कोई बात नहीं {sir}, slip मत भेजिए। एक दूसरा तरीका है। हमारे form में multiple banks हैं, जो CIBIL और bank transactions के basis पर भी offer दे सकते हैं। उसका link WhatsApp पर भेज दूँ?",
+           "Koi baat nahi {sir}, slip mat bhejiye. Ek doosra tareeka hai. Hamare form mein multiple banks hain, jo CIBIL aur bank transactions ke basis par bhi offer de sakte hain. Uska link WhatsApp par bhej doon?"),
+ "k_why_ask": ("सही पूछा आपने {sir}. बस इसलिए, क्योंकि plan profile के हिसाब से बदलता है, और मैं आपको गलत plan नहीं बताना चाहती। अंदाज़े से भी चलेगा।",
+               "Sahi poocha aapne {sir}. Bas isliye, kyunki plan profile ke hisaab se badalta hai, aur main aapko galat plan nahi batana chahti. Andaaze se bhi chalega."),
+ "k_benefit": ("फ़ायदा सीधा है {sir}. कई EMI की जगह एक EMI, और हर महीने जेब से कम पैसा जा सकता है। Offer देखना free है, अच्छा न लगे तो मना कर दीजिएगा।",
+               "Fayda seedha hai {sir}. Kai EMI ki jagah ek EMI, aur har mahine jeb se kam paisa ja sakta hai. Offer dekhna free hai, achha na lage toh mana kar dijiyega."),
+ "k_think": ("ज़रूर {sir}, आराम से सोचिए, कोई जल्दी नहीं है। मैं बस details भेज देती हूँ, ताकि सोचते वक़्त सब आपके सामने हो। WhatsApp पर भेज दूँ?",
+             "Zaroor {sir}, aaram se sochiye, koi jaldi nahi hai. Main bas details bhej deti hoon, taaki sochte waqt sab aapke saamne ho. WhatsApp par bhej doon?"),
+ "rude_ok": ("मैं समझती हूँ {sir}, दिन भर ऐसे calls आएँ तो irritation होती है। मैं घुमाऊँगी नहीं, सीधी बात करती हूँ।",
+             "Main samajhti hoon {sir}, din bhar aise calls aayein toh irritation hoti hai. Main ghumaungi nahi, seedhi baat karti hoon."),
+ "rude_two": ("आपकी बात बिल्कुल सही है {sir}, आपका time कीमती है। आप कहें तो मैं call यहीं रख देती हूँ। या फिर बस details WhatsApp कर दूँ, जब मन हो देख लीजिएगा?",
+              "Aapki baat bilkul sahi hai {sir}, aapka time keemti hai. Aap kahein toh main call yahin rakh deti hoon. Ya phir bas details WhatsApp kar doon, jab mann ho dekh leejiyega?"),
+ "told_ok": ("Sorry {sir}, आप सही कह रहे हैं, मैं दोबारा नहीं पूछूँगी। आगे बढ़ते हैं।", "Sorry {sir}, aap sahi keh rahe hain, main dobara nahi poochungi. Aage badhte hain."),
+ "small_ok": ("मैं बिल्कुल ठीक हूँ {sir}, पूछने के लिए thank you. चलिए, आपके काम की बात बताती हूँ।", "Main bilkul theek hoon {sir}, poochne ke liye thank you. Chaliye, aapke kaam ki baat batati hoon."),
+ "quick_ok": ("जी {sir}, short में बताती हूँ।", "Ji {sir}, short mein batati hoon."),
+ "slow_ok": ("जी {sir}, मैं आराम से बोलती हूँ।", "Ji {sir}, main aaram se bolti hoon."),
+ "hindi_ok": ("जी {sir}, अब हिंदी में ही बात करते हैं।", "Ji {sir}, ab Hindi mein hi baat karte hain."),
+ "ask_big": ("{sir}, ये महीने की salary है, या पूरे साल का package?", "{sir}, ye mahine ki salary hai, ya poore saal ka package?"),
+ "a_wa_quick": ("{sir}, मैं WhatsApp पर message भेज रही हूँ, उसमें latest salary slip share कर दीजिए, तो exact offer मिल जाएगा। इसी number पर भेज दूँ?",
+                "{sir}, main WhatsApp par message bhej rahi hoon, usmein latest salary slip share kar dijiye, toh exact offer mil jayega. Isi number par bhej doon?"),
+ "b_quick": ("{sir}, ये plan पचहत्तर हज़ार से ऊपर की salary के लिए है। आपके लिए fresh loan का link है, आप खुद apply कर सकते हैं। इसी number पर WhatsApp कर दूँ?",
+             "{sir}, ye plan ₹75,000 se upar ki salary ke liye hai. Aapke liye fresh loan ka link hai, aap khud apply kar sakte hain. Isi number par WhatsApp kar doon?"),
+ "c_quick": ("{sir}, मैं एक form का link भेजती हूँ, जिसमें multiple banks के loan options मिल सकते हैं। WhatsApp पर भेज दूँ?",
+             "{sir}, main ek form ka link bhejti hoon, jismein multiple banks ke loan options mil sakte hain. WhatsApp par bhej doon?"),
+ # ---- the same question a second time, in other words
+ "again_opening": ("तो {sir}, एक minute में plan बता दूँ?", "Toh {sir}, ek minute mein plan bata doon?"),
+ "again_employment": ("वैसे {sir}, आप job में हैं, या अपना काम है?", "Waise {sir}, aap job mein hain, ya apna kaam hai?"),
+ "again_company": ("और {sir}, company का नाम बता दीजिए। न बताना चाहें तो भी कोई बात नहीं।", "Aur {sir}, company ka naam bata dijiye. Na batana chahein toh bhi koi baat nahi."),
+ "again_loans": ("और {sir}, इस वक़्त कोई loan चल रहा है क्या?", "Aur {sir}, is waqt koi loan chal raha hai kya?"),
+ "again_emi": ("{sir}, अंदाज़े से, महीने की कुल EMI कितनी जाती होगी?", "{sir}, andaaze se, mahine ki kul EMI kitni jaati hogi?"),
+ "again_wa": ("तो {sir}, details WhatsApp पर भेज दूँ? पढ़कर आराम से decide कीजिएगा।", "Toh {sir}, details WhatsApp par bhej doon? Padhkar aaram se decide keejiyega."),
  "filler1": ("जी {sir}...", "Ji {sir}..."),
  "filler2": ("अच्छा...", "Achha..."),
+}
+
+from .knowledge import K  # noqa: E402
+L.update({f"k_{k}": (v[2], v[3]) for k, v in K.items()})
+
+# Plain Hindi, used after the customer asks for Hindi. Lines not listed here are already plain enough.
+H: dict[str, tuple[str, str]] = {
+ "open_short": ("{sir}, आपकी हर महीने की EMI कम करने के बारे में बताना था। क्या मैं एक मिनट ले सकती हूँ?", "{sir}, aapki har mahine ki EMI kam karne ke baare mein batana tha. Kya main ek minute le sakti hoon?"),
+ "pitch1": ("शुक्रिया {sir}. देखिए, ये नौ साल तक का एक loan plan है। अगर आपका Bajaj Finance से पहले से कोई loan चल रहा है, तो उसके साथ हम आपके दूसरे banks के loan भी जोड़ सकते हैं, ज़रूरत हो तो ऊपर से और पैसा भी दे सकते हैं, और सबको मिलाकर एक ही loan बना सकते हैं।",
+            "Shukriya {sir}. Dekhiye, ye 9 saal tak ka ek loan plan hai. Agar aapka Bajaj Finance se pehle se koi loan chal raha hai, toh uske saath hum aapke doosre banks ke loan bhi jod sakte hain, zaroorat ho toh upar se aur paisa bhi de sakte hain, aur sabko milakar ek hi loan bana sakte hain."),
+ "pitch2": ("इसमें दो तरीके हैं {sir}. पहला, Personal Loan, जिसका ब्याज नौ point नौ नौ percent से शुरू होता है। दूसरा, overdraft, जिसमें अगले तीन साल सिर्फ ब्याज देना होता है, जो साढ़े बारह percent से शुरू होता है। असली rate आपकी profile और CIBIL देखकर तय होगा।",
+            "Ismein do tareeke hain {sir}. Pehla, Personal Loan, jiska byaaj 9.99% se shuru hota hai. Doosra, overdraft, jismein agle 3 saal sirf byaaj dena hota hai, jo 12.50% se shuru hota hai. Asli rate aapki profile aur CIBIL dekhkar tay hoga."),
+ "ask_qual": ("{sir}, सही plan बताने के लिए, आप नौकरी करते हैं या अपना काम है? और नौकरी करते हैं, तो महीने की salary लगभग कितनी है?", "{sir}, sahi plan batane ke liye, aap naukri karte hain ya apna kaam hai? Aur naukri karte hain, toh mahine ki salary lagbhag kitni hai?"),
+ "ask_employment": ("{sir}, आप नौकरी करते हैं, या अपना काम है?", "{sir}, aap naukri karte hain, ya apna kaam hai?"),
+ "ask_salary": ("ठीक है {sir}. और महीने की salary लगभग कितनी है?", "Theek hai {sir}. Aur mahine ki salary lagbhag kitni hai?"),
+ "ask_salary_monthly": ("{sir}, महीने की salary हाथ में लगभग कितनी आती है?", "{sir}, mahine ki salary haath mein lagbhag kitni aati hai?"),
+ "ask_salary_band": ("कोई बात नहीं {sir}, पूरी रकम मत बताइए। बस इतना बता दीजिए, महीने की salary पचहत्तर हज़ार से ऊपर है या नीचे?", "Koi baat nahi {sir}, poori rakam mat bataiye. Bas itna bata dijiye, mahine ki salary ₹75,000 se upar hai ya neeche?"),
+ "ask_company": ("अच्छा, बहुत बढ़िया {sir}. आप कौन सी company में काम करते हैं?", "Achha, bahut badhiya {sir}. Aap kaun si company mein kaam karte hain?"),
+ "ask_loans": ("समझ गई {sir}. क्या अभी Bajaj Finance या किसी और bank का कोई loan चल रहा है? और उसकी EMI कितनी जाती है?", "Samajh gayi {sir}. Kya abhi Bajaj Finance ya kisi aur bank ka koi loan chal raha hai? Aur uski EMI kitni jaati hai?"),
+ "ask_loans_short": ("{sir}, क्या अभी आपका कोई loan चल रहा है?", "{sir}, kya abhi aapka koi loan chal raha hai?"),
+ "ask_emi": ("ठीक है {sir}. और कुल EMI लगभग कितनी जाती है?", "Theek hai {sir}. Aur kul EMI lagbhag kitni jaati hai?"),
+ "a_benefit": ("ठीक है {sir}. इस plan से हम आपके सारे loan मिलाकर एक कर सकते हैं, जिससे हर महीने का बोझ कम हो सकता है, और ज़रूरत हो तो और पैसा भी मिल सकता है।", "Theek hai {sir}. Is plan se hum aapke saare loan milakar ek kar sakte hain, jisse har mahine ka bojh kam ho sakta hai, aur zaroorat ho toh aur paisa bhi mil sakta hai."),
+ "a_noloan": ("ठीक है {sir}, कोई loan नहीं चल रहा तो और भी अच्छा है। आप ये loan नया भी ले सकते हैं।", "Theek hai {sir}, koi loan nahi chal raha toh aur bhi achha hai. Aap ye loan naya bhi le sakte hain."),
+ "a_whatsapp": ("{sir}, मैं आपको WhatsApp पर एक message भेज रही हूँ। वहाँ अपनी सबसे नई salary slip भेज दीजिए, ताकि हमारे loan advisor आपको सही रकम और सबसे अच्छा rate बता सकें। क्या इसी number पर WhatsApp भेज दूँ?", "{sir}, main aapko WhatsApp par ek message bhej rahi hoon. Wahan apni sabse nayi salary slip bhej dijiye, taaki hamare loan advisor aapko sahi rakam aur sabse achha rate bata sakein. Kya isi number par WhatsApp bhej doon?"),
+ "a_done": ("हो गया {sir}! आपको अभी WhatsApp पर message मिल जाएगा, वहाँ salary slip भेज दीजिएगा। MoneyStar से बात करने के लिए शुक्रिया, आपका दिन अच्छा रहे!", "Ho gaya {sir}! Aapko abhi WhatsApp par message mil jayega, wahan salary slip bhej dijiyega. MoneyStar se baat karne ke liye shukriya, aapka din achha rahe!"),
+ "b_offer": ("ठीक है {sir}, ये plan उनके लिए है जिनकी salary पचहत्तर हज़ार से ऊपर है। पर मैं आपकी एक मदद कर सकती हूँ। एक नया loan है, जिसके लिए आप खुद आवेदन कर सकते हैं, और मंज़ूरी मिलते ही पैसा आ जाता है। क्या उसका link इसी number पर WhatsApp कर दूँ?", "Theek hai {sir}, ye plan unke liye hai jinki salary ₹75,000 se upar hai. Par main aapki ek madad kar sakti hoon. Ek naya loan hai, jiske liye aap khud aavedan kar sakte hain, aur manzoori milte hi paisa aa jaata hai. Kya uska link isi number par WhatsApp kar doon?"),
+ "b_done": ("हो गया {sir}! दो मिनट में WhatsApp पर link मिल जाएगा, वहाँ से आवेदन कर लीजिएगा। MoneyStar से बात करने के लिए शुक्रिया, आपका दिन अच्छा रहे!", "Ho gaya {sir}! 2 minute mein WhatsApp par link mil jayega, wahan se aavedan kar leejiyega. MoneyStar se baat karne ke liye shukriya, aapka din achha rahe!"),
+ "c_offer": ("ठीक है {sir}. मैं आपको एक form का link भेज सकती हूँ, जहाँ एक ही जगह कई banks से loan का option मिल सकता है। क्या वो link WhatsApp पर भेज दूँ?", "Theek hai {sir}. Main aapko ek form ka link bhej sakti hoon, jahan ek hi jagah kai banks se loan ka option mil sakta hai. Kya woh link WhatsApp par bhej doon?"),
+ "c_done": ("हो गया {sir}! दो मिनट में WhatsApp पर form का link मिल जाएगा, वहाँ अपनी जानकारी भर दीजिएगा। MoneyStar से बात करने के लिए शुक्रिया, आपका दिन अच्छा रहे!", "Ho gaya {sir}! 2 minute mein WhatsApp par form ka link mil jayega, wahan apni jaankari bhar dijiyega. MoneyStar se baat karne ke liye shukriya, aapka din achha rahe!"),
+ "q_why": ("मैं समझ सकती हूँ {sir}, परेशानी के लिए माफ़ी चाहती हूँ। System से चुने हुए numbers पर call आता है। लेकिन आप इस link से नया loan देख सकते हैं।", "Main samajh sakti hoon {sir}, pareshani ke liye maafi chahti hoon. System se chune hue numbers par call aata hai. Lekin aap is link se naya loan dekh sakte hain."),
+ "not_interested": ("ठीक है {sir}, कोई बात नहीं। समय देने के लिए शुक्रिया, आपका दिन अच्छा रहे!", "Theek hai {sir}, koi baat nahi. Samay dene ke liye shukriya, aapka din achha rahe!"),
+ "bye": ("शुक्रिया {sir}, आपका दिन अच्छा रहे!", "Shukriya {sir}, aapka din achha rahe!"),
 }
 
 DIGITS = "ज़ीरो एक दो तीन चार पाँच छह सात आठ नौ".split()
@@ -147,12 +214,16 @@ STATIC = [k for k, (t, _) in L.items() if "{" not in t.replace("{sir}", "")]
 STATIC_EN = [k for k in STATIC if k in E]
 
 
-def render(line_id: str, sir: str = "sir", en: bool = False, **kw) -> tuple[str, str]:
+STATIC_HI = list(H)
+
+
+def render(line_id: str, sir: str = "sir", en: bool = False, hi: bool = False, **kw) -> tuple[str, str]:
     """(what is spoken, what is shown)"""
     if en and line_id in E:
         t = E[line_id].format(sir=sir, **kw)
-        s = E[line_id].format(sir=sir, **{**kw, "spoken": kw.get("number", "")}).replace(O, "9.99%").replace(D, "12.5%")
+        shown = {**kw, "spoken": kw.get("number", ""), **{k[:-2]: v for k, v in kw.items() if k.endswith("_s")}}
+        s = E[line_id].format(sir=sir, **shown).replace(O, "9.99%").replace(D, "12.5%")
         return t[:1].upper() + t[1:], s[:1].upper() + s[1:]
-    t, s = L[line_id]
+    t, s = H[line_id] if hi and line_id in H else L[line_id]
     s = s.format(sir=sir, **kw)
     return t.format(sir=sir, **kw), s[:1].upper() + s[1:]
