@@ -299,7 +299,7 @@ class Voice:
                         if r.status in (429, 502, 503) and attempt < 2:
                             await asyncio.sleep(0.3 * (attempt + 1)); continue
                         raise RuntimeError(f"Koyal {r.status}: {body}")
-                    self.chars += len(text)
+                    self.chars += len(indian(text))
                     odd = b""
                     async for c in r.content.iter_any():
                         c = odd + c

@@ -24,11 +24,16 @@ async def start(app):
         if not (C.PLIVO_ID and C.PLIVO_TOKEN if C.SPEECH == "plivo" else C.GEMINI_KEY):
             st["note"] = "Plivo keys are missing. Run scripts/setup_keys.py, then restart."; return
         try:
+            if C.SPEECH == "plivo" and not C.RECORD_LINES:
+                st["ready"], st["note"] = True, "Ready"
+                log.info("ready: http://localhost:%s  (not recording anything new)", C.PORT)
+                return
+            await st["voice"].prewarm(("sir",), prog, pace="fast")      # the opening and other long lines play fast
             await st["voice"].prewarm(("sir",), prog)
             st["ready"], st["note"] = True, "Ready"
             log.info("ready: http://localhost:%s  speech=%s  llm=%s", C.PORT, C.SPEECH, [m["name"] for m in st["brain"].llms] or "none (rules only)")
             if C.EARLY_THINK: await st["brain"].warm()    # skipped on free keys: every request counts
-            for kw in (dict(sirs=("ma'am",)), dict(lang="hi"), dict(lang="en"), dict(pace="fast"), dict(lang="hi", pace="fast"), dict(lang="en", pace="fast")):
+            for kw in (dict(sirs=("ma'am",)), dict(lang="hi"), dict(lang="en"), dict(sirs=("ma'am",), pace="fast"), dict(lang="hi", pace="fast"), dict(lang="en", pace="fast")):
                 await st["voice"].prewarm(**kw)
             log.info("every line is recorded")
         except Exception as e:

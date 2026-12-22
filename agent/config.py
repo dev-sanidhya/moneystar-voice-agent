@@ -14,7 +14,9 @@ PLIVO_HTTP = env("PLIVO_HTTP", "https://api.plivo.com/v1/Account")
 
 VOICES = {"Ritika": "Hiqcy02wuf8a4sCMcdNO", "Meera": "6uWzc4xFj31t4jNJUaED"}  # Koyal female Hindi voices (the script is written for a woman)
 VOICE = env("VOICE", "Ritika")
-PACE = float(env("PACE", "1.05"))
+PACE = float(env("PACE", "1.15"))
+RECORD_LINES = env("RECORD_LINES", "0") == "1"   # 1: record missing lines at start-up (uses Koyal credit). 0: only what is already saved
+LONG_WORDS = 25       # anything longer than this is spoken at the fast pace
 PACES = {"": PACE, "fast": float(env("PACE_FAST", "1.2")), "slow": float(env("PACE_SLOW", "0.92"))}   # Koyal allows 0.7 to 1.2
 GEMINI_KEY = env("GEMINI_API_KEY", "")
 # Plivo (Mayna + Koyal) as soon as its token is set. Until then, for testing: Gemini transcription and the Mac's Hindi voice.
@@ -37,10 +39,20 @@ LLMS = [
          model="openai/gpt-oss-120b",
          extra={"reasoning_effort": "low", "max_completion_tokens": 450, "temperature": 0,
                 "response_format": {"type": "json_object"}}),
+    dict(name="qwen", key=env("GROQ_API_KEY", ""), url="https://api.groq.com/openai/v1/chat/completions", model="qwen/qwen3.8-27b",
+         extra={"max_completion_tokens": 700, "temperature": 0, "response_format": {"type": "json_object"}}),
+    dict(name="gemini2", key=env("GEMINI_API_KEY", ""), url="https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", model="gemini-3.1-flash-lite",
+         extra={"reasoning_effort": "minimal", "max_tokens": 700, "temperature": 0, "response_format": {"type": "json_object"}}),
     dict(name="gemini", key=env("GEMINI_API_KEY", ""), url="https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
          model=env("GEMINI_MODEL", "gemini-3.5-flash-lite"),
          extra={"reasoning_effort": env("GEMINI_EFFORT", "minimal"), "max_tokens": 400, "temperature": 0, "response_format": {"type": "json_object"}}),
 ]
+# Free quotas: Gemini allows far more requests, so it writes the replies; Groq (100 a day per model) steps in when Gemini is slow.
+SPEAKERS = [m for n in ("openai", "sarvam", "gemini", "qwen", "gemini2", "groq2", "groq") for m in LLMS if m["name"] == n]
+LLM_SPEAKS = env("LLM_SPEAKS", "1") == "1"        # 0: only approved, recorded lines
+LLM_ALWAYS = env("LLM_ALWAYS", "0") == "1"        # 1: the model writes every reply. 0: script first, the model only when the script has no fresh answer
+SPEAK_HEDGE_S = float(env("SPEAK_HEDGE_S", "0.7"))
+SPEAK_TIMEOUT_S = float(env("SPEAK_TIMEOUT_S", "2.8"))   # nothing to say by now: use the approved line
 LLM_HEDGE_S = float(env("LLM_HEDGE_S", "0.9"))    # no answer by now: also ask the backup
 LLM_SURE_S = float(env("LLM_SURE_S", "1.6"))      # keyword rules already have a clear answer: wait only this long for the LLM
 LLM_TIMEOUT_S = float(env("LLM_TIMEOUT_S", "3.0"))  # then fall back to keyword rules
@@ -55,7 +67,7 @@ HOLD_SENTENCE = 0.25    # a finished sentence: people often pause at a comma and
 HOLD_CONSENT = 0.55     # a bare "theek hai" to "WhatsApp bhej doon?": wait in case "...wife se pooch kar" follows
 HOLD_DEFAULT = 0.35
 HOLD_HESITANT = 1.10    # ended on "aur", "matlab", "lekin"...
-FILLER_AFTER = 0.70     # still thinking: say a short "ji sir"
+FILLER_AFTER = 1.25     # still thinking: say a short "ji sir"
 SILENCE_S = 6.0
 HOLD_SILENCE_S = 30.0
 MAX_CALL_S = 360
