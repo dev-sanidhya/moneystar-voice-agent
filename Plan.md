@@ -28,6 +28,7 @@ Reported: loop on "dus lakh", lost context, thrown by "salary slip kyun bhejun",
 - Still to build: call recording and 6-month storage (LOG_DAYS is 30 now). Facts are in writer.FACTS and knowledge.py: change both.
 - Long parts (over 25 words) always at 1.2x.
 - Free quotas can't carry this for real use: Groq gives 100 requests a day per model, and one call needs about 10 to 15. Buy OpenAI credit before the demo.
+- 23 Dec: page redesigned with Aperture branding (web/index.html, web/aperture.png; colours and fonts from aperture-edifice-demo). The mark is Neha: gold when she speaks, white when she listens. Captions follow her voice one sentence at a time; the full transcript is in a tab. The socket protocol did not change.
 - Office sound plays in the browser. Mayna turned even faint murmur into words, so agent/speech.py Gate only passes audio at speaking level. This also helps in a noisy demo room.
 - The friend's call itself was not in calls/, so the failures were rebuilt from the description (tests/test_live_call.py).
 
