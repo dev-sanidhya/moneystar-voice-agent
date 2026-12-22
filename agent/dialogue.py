@@ -3,8 +3,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
-from . import config as C, numbers as N
-from .nlu import NLU, R_MAYBE, R_NOTINT, when as time_in, R_ANYLANG, R_ENGLISH, R_BOT, R_DISTRESS, R_NOSEND, R_YAHI, YES_CORE, hindi_time, says_send, toks, unsure
+from . import config as C, knowledge as KB, numbers as N
+from .nlu import NLU, R_MAYBE, R_NOTINT, when as time_in, R_ANYLANG, R_ABUSE, R_BOT, R_DISTRESS, R_NOSEND, R_YAHI, YES_CORE, hindi_time, language, says_send, toks, unsure, HINDI_WORD, _FQ
 from .script import DIGITS, DIGITS_EN, render
 
 
@@ -17,7 +17,18 @@ class Turn:
 
 ANSWERS = {"diff": "q_diff", "why": "q_why", "cibil": "q_cibil", "noslip": "q_noslip", "time": "q_time", "oldemi": "q_oldemi",
            "bot": "q_bot", "who": "q_who", "fraud": "q_fraud", "source": "q_source", "charges": "q_charges", "bt": "q_bt", "lang": "q_lang",
-           "guarantee": "q_guarantee", "distress": "q_distress", "sensitive": "q_sensitive", "offtopic": "q_offtopic", "hurry": "pitch_quick", "tenure": "q_tenure", "negotiate": "q_negotiate", "other": "q_advisor"}
+           "guarantee": "q_guarantee", "distress": "q_distress", "sensitive": "q_sensitive", "offtopic": "q_offtopic", "hurry": "pitch_quick", "tenure": "q_tenure", "negotiate": "q_negotiate",
+           "why_slip": "k_why_slip", "why_ask": "k_why_ask", "benefit": "k_benefit", "smalltalk": "small_ok", "told": "told_ok", "rude": "rude_ok", "slow": "slow_ok",
+           **{k: f"k_{k}" for k in KB.K}, "other": "q_advisor"}
+# for customers on the link or form (cases B and C), the overdraft plan's limits and papers don't apply
+LINK_ANSWERS = {"amount": "q_amount_link", "limit": "q_amount_link", "docs": "q_time", "next": "q_time"}
+OWN_WORDS = {"other", "smalltalk"}                      # the model answers in its own words (after guard)
+FACTUAL = {"amount", "diff", "charges", "tenure", "time", "sensitive", "emi", *KB.K} - {"privacy", "cancel"}   # always the approved line: it has figures
+R_HURRY = dict(_FQ)["hurry"]
+# in a hurry: the same facts in fewer words
+SHORT = {"pitch1": "pitch_quick", "pitch2": None, "ask_qual": "ask_employment", "ask_company": "ask_company_short", "a_benefit": None, "a_noloan": None,
+         "a_whatsapp": "a_wa_quick", "b_offer": "b_quick", "c_offer": "c_quick"}
+AGAIN = {"opening": "again_opening", "employment": "again_employment", "company": "again_company", "loans": "again_loans", "emi": "again_emi", "wa_a": "again_wa", "wa_b": "again_wa", "wa_c": "again_wa"}
 RE_ASK = {"opening": "open_short", "employment": "ask_employment", "salary": "ask_salary_monthly", "salary_band": "ask_salary_band",
           "company": "ask_company_short", "loans": "ask_loans_short", "emi": "ask_emi", "wa_a": "wa_short", "wa_b": "wa_short",
           "wa_c": "wa_short", "wa_other": "wa_other", "alt_number": "ask_number", "callback": "ask_callback_short"}
@@ -28,7 +39,12 @@ class Dialogue:
     def __init__(self, title: str = "sir", phone: str = ""):
         self.sir = "ma'am" if title.lower().startswith(("ma", "mrs", "ms")) else "sir"
         self.phone = phone
-        self.en = False
+        self.en = False                     # English, on request
+        self.hi = False                     # plain Hindi, on request
+        self.pace = ""                      # "", "fast" or "slow", on request
+        self.pend: int | None = None        # "dus lakh": waiting to hear if it is a month or a year
+        self.hindi_turns = 0
+        self.said: dict[str, int] = {}      # how often each question was answered
         self.wants_wa = False
         self.pitched = False
         self.stage = "opening"
@@ -45,13 +61,15 @@ class Dialogue:
     # ---- helpers
     def text(self, line: tuple[str, dict]) -> tuple[str, str]:
         lid, kw = line
-        return (kw["tts"], kw["show"]) if lid == "free" else render(lid, self.sir, self.en, **kw)
+        return (kw["tts"], kw["show"]) if lid == "free" else render(lid, self.sir, self.en, self.hi, **kw)
 
     def known(self) -> dict:
-        return {k: v for k, v in self.lead.items() if k in ("employment", "salary", "company", "has_loan", "emi")}
+        return {k: v for k, v in self.lead.items() if k in ("employment", "salary", "salary_band", "company", "has_loan", "lenders", "emi")}
 
     def _t(self, *lines, end=None, actions=()) -> Turn:
         out = [(l, {}) if isinstance(l, str) else l for l in lines if l]
+        if self.pace == "fast": out = [(SHORT.get(l, l), kw) for l, kw in out if SHORT.get(l, l)]
+        self.pitched = self.pitched or any(l in ("pitch1", "pitch_quick") for l, _ in out)
         t = Turn(out, end, list(actions))
         self.last = out or self.last
         self.actions += t.actions
@@ -67,6 +85,48 @@ class Dialogue:
         self.stage = stage
         return self._t(*before, line)
 
+    def _again(self, *before) -> Turn:
+        """Back to our question after an answer. Never the same words twice in a row, and never more than twice for one fact."""
+        st = self.stage
+        n = self.asked["re_" + st] = self.asked.get("re_" + st, 0) + 1
+        if st == "salary" and self.pend:
+            if n == 1: return self._t(*before, "ask_big")
+            self._monthly()
+            return self._next(*before)
+        if st == "salary" and n >= 2: return self._to("salary_band", "ask_salary_band", *before)
+        if st == "salary_band" and n > 1: return self._t(*before) if n == 2 and before else self._offer("wa_c", *before)
+        if n > 3 and before: return self._t(*before)
+        if n == 1 or st not in AGAIN: return self._t(*before, RE_ASK.get(st) if n % 2 or not before else None)
+        return self._t(*before, AGAIN[st] if n % 2 == 0 or not before else None)      # every other time just answer, and let them talk
+
+    def _monthly(self):
+        self.lead["salary"], self.pend = self.pend, None
+        self.lead.pop("salary_band", None)
+
+    def _annual(self, v) -> Turn:
+        """A yearly package. Far above or below the line: no need to ask again. Close to it: ask once for the monthly figure."""
+        self.lead.setdefault("employment", "salaried")
+        self.lead.pop("salary", None)
+        self.pend = None
+        m = 0 if v is True else v / 12
+        if m >= 95000 or 0 < m < C.SALARY_THRESHOLD:
+            self.lead["salary_band"] = "above" if m >= 95000 else "below"
+            return self._next()
+        if self.asked.get("annual"): return self._to("salary_band", "ask_salary_band")
+        self.asked["annual"] = 1
+        return self._to("salary", "ask_salary_monthly")
+
+    def _skip(self, *before) -> Turn:
+        """They say they already told us. Don't argue and don't ask again: work with what we have."""
+        L, st = self.lead, self.stage
+        if st == "salary" and self.pend: self._monthly()
+        elif st == "salary": return self._to("salary_band", "ask_salary_band", *before)
+        elif st == "salary_band": return self._offer("wa_c", *before)
+        elif st == "company": L["company"] = "not shared"
+        elif st == "loans": L["has_loan"] = True; self.asked["emi"] = 1
+        elif st not in ("emi", "employment"): return self._again(*before)
+        return self._next(*before)
+
     # ---- the qualification path: always moves to the first thing we don't know yet
     def _next(self, *before) -> Turn:
         L = self.lead
@@ -76,7 +136,7 @@ class Dialogue:
             n = self.asked["emp"] = self.asked.get("emp", 0) + 1
             if n > 3:
                 return self._offer("wa_c", *before)
-            return self._to("employment", "ask_employment", *before)
+            return self._to("employment", "ask_employment" if n == 1 else "again_employment", *before)
         if L["employment"] != "salaried":
             return self._offer("wa_c", *before)
         if "salary" not in L and "salary_band" not in L:
@@ -146,6 +206,8 @@ class Dialogue:
             u = NLU("info", u.q, u.slots, u.reply, u.src, u.ms)      # whoever read it as a yes: hesitation never sends anything
         if u.intent in ("yes", "info") and R_NOSEND.search(text) and (self.stage in DONE or self.stage in ("wa_other", "alt_confirm")):
             u = NLU("no", u.q, u.slots, u.reply, u.src, u.ms)
+        if self.pend and not u.q and u.intent in ("unclear", "question", "repeat") and (N.MONTHLY.search(text) or N.ANNUAL.search(text)):
+            u = NLU("info", None, u.slots, None, u.src, u.ms)         # "mahine ka" answers "a month, or a year?"
         i, q, s = u.intent, u.q, dict(u.slots)
         if self.stage == "closing":
             return self._closing(u, text)
@@ -171,22 +233,35 @@ class Dialogue:
             return self._t("wrong", end="wrong_number")
         if i == "away":                                       # someone else picked up: say nothing about loans, try later
             return self._t("away", end="callback", actions=[{"type": "callback", "when": s.get("when") or "later"}])
-        if not self.en and R_ENGLISH.search(text):
-            self.en = True
-            if set(s) - {"gender"} and not q:                 # they also told us something: use it, now in English
+        want = language(text) or (s.get("lang") if q == "lang" or s.get("lang") != ("en" if self.en else "hi") and i in ("question", "unclear") else None)
+        if self.en and not want:                              # they went back to Hindi without saying so: follow them
+            h = len(HINDI_WORD.findall(text))
+            self.hindi_turns = self.hindi_turns + 1 if h >= 3 and h * 2 > len(text.split()) else 0
+            if self.hindi_turns >= 2: self.en, self.hindi_turns = False, 0
+        if want and (want == "en") != self.en or want == "hi" and not self.hi:
+            self.en, self.hi, self.hindi_turns = want == "en", want == "hi", 0
+            ok = "q_lang" if self.en else "hindi_ok"
+            if set(s) - {"gender", "lang"} and not q:         # they also told us something: use it, now in their language
                 t = self._stage("info", s, text) if self.stage != "opening" else self._next()
-                t.lines.insert(0, ("q_lang", {}))
+                t.lines.insert(0, (ok, {}))
                 return t
-            return self._t("q_lang", RE_ASK.get(self.stage))
+            if any(l.startswith(("pitch", "a_", "b_", "c_")) for l, _ in self.last) and q in (None, "lang", "other", "rude"):
+                return self._t(ok, *self.last)                # they may not have followed it: say it again in their language
+            if q in (None, "lang", "other", "rude"): return self._t(ok, RE_ASK.get(self.stage))
+        elif want and q in (None, "lang") and i in ("question", "info", "unclear", "no", "yes") and not set(s) - {"gender", "lang"}:
+            return self._again("q_lang" if self.en else "hindi_ok")
         if q == "lang":
             return self._t("q_lang_no" if R_ANYLANG.search(text) else "q_lang", RE_ASK.get(self.stage))
+        if R_HURRY.search(text) or q == "hurry": self.pace = "fast"      # and it stays that way
+        if q == "slow": self.pace = "slow"
+        if i == "abusive" and text and not R_ABUSE.search(text): i, q, u = "question", "rude", NLU("question", "rude", u.slots, u.reply, u.src, u.ms)
         if i == "abusive":
             return self._t("abuse", end="abusive")
         if i == "human":
             self.human = True
             return self._callback(s.get("when"))
         if q == "sensitive":
-            return self._t("q_sensitive", RE_ASK.get(self.stage))
+            return self._again("q_sensitive")
         if self.stage == "callback":
             if i in ("not_interested",) or (i == "no" and not s.get("when")):
                 return self._t("not_interested", end="not_interested")
@@ -230,37 +305,64 @@ class Dialogue:
             return self._t("unclear", RE_ASK.get(self.stage))
         return self._stage(i, s, text)
 
-    def _question(self, u: NLU, text: str) -> Turn:
+    def _answer(self, u: NLU, text: str) -> tuple[str, dict]:
+        """The approved line. The second time round, or for open chat, the model's own words if they passed the guard."""
         q = u.q
-        if q == "amount":
-            ans = "q_amount_link" if self.stage in ("wa_b", "wa_c") else "q_amount_plan"
-        elif q == "other" and u.reply and not self.en:
-            ans = ("free", {"tts": u.reply, "show": u.reply})
-        else:
-            ans = ANSWERS[q]
-        n = self.asked["q"] = self.asked.get("q", 0) + 1
-        if q == "hurry" and self.stage in ("opening", "employment"):
-            self.stage = "employment"
-            self.asked["emp"] = max(1, self.asked.get("emp", 0))
-            return self._t("pitch_quick", "ask_employment")
+        n = self.said[q] = self.said.get(q, 0) + 1
+        if u.reply and (q in OWN_WORDS or n > 1 and q not in FACTUAL):
+            return ("free", {"tts": u.reply, "show": u.reply})
+        if q == "emi":
+            big = [x for x in N.amounts(text) if 20000 <= x <= 10_000_000]
+            return ("k_emi", KB.emi_figures(max(big) if big else 500000, self.en))
+        if self.wa_stage in ("wa_b", "wa_c") and q in LINK_ANSWERS: return (LINK_ANSWERS[q], {})
+        return ("q_amount_plan" if q == "amount" else ANSWERS[q], {})
+
+    def _question(self, u: NLU, text: str) -> Turn:
+        q, st = u.q, self.stage
+        useful = {k: v for k, v in u.slots.items() if k not in ("gender", "lang")}
         if q == "hurry":
-            return self._t(RE_ASK.get(self.stage) or "bye")
-        if self.stage == "opening":
+            if st in ("opening", "employment") and not useful:
+                self.stage = "employment"
+                self.asked["emp"] = max(1, self.asked.get("emp", 0))
+                return self._t("quick_ok", "ask_employment") if self.pitched and self.said.get("hurry") else self._hurried()
+            if st in DONE and not useful:
+                return self._t("quick_ok", {"wa_a": "a_wa_quick", "wa_b": "b_quick", "wa_c": "c_quick"}[st])
+            if not useful: return self._again("quick_ok")
+        if q == "slow":
+            return self._t("slow_ok", *[l for l in self.last if l[0] != "slow_ok"])
+        ans = self._answer(u, text) if q != "hurry" else ("quick_ok", {})
+        if q == "rude":
+            if self.said[q] == 2:                             # still annoyed: offer the way out ourselves
+                if st not in DONE: self.stage = self.wa_stage = "wa_c"
+                return self._t("rude_two")
+            if self.said[q] > 2: return self._t("not_interested", end="not_interested")
+        if q == "why_slip" and st == "wa_a" and self.said[q] >= 2:
+            self.stage = self.wa_stage = "wa_c"               # no slip, no problem: the form doesn't need one
+            return self._t("a_alt")
+        if q == "told" and st != "opening" and not useful: return self._skip(ans)
+        if st == "opening":
             if u.intent in ("yes", "info") or any(k in self.lead for k in ("employment", "salary", "salary_band")):
                 return self._next(ans)
-            return self._t(ans, "soft_ask" if q in ("source", "fraud", "why") else "open_short")
-        useful = {k: v for k, v in u.slots.items() if k not in ("gender",)}
-        if self.stage in ("employment", "salary", "salary_band", "company", "loans", "emi") and useful:
+            if q in ("source", "fraud", "why") and self.said[q] == 1: return self._t(ans, "soft_ask")
+            return self._again(ans)
+        if st in ("employment", "salary", "salary_band", "company", "loans", "emi") and useful:
             t = self._stage("info", useful, text)
-            t.lines.insert(0, (ans, {}) if isinstance(ans, str) else ans)
+            t.lines.insert(0, ans)
             return t
-        if self.stage in DONE and u.intent == "yes":
+        if st in DONE and u.intent == "yes":
             t = self._send()
-            t.lines.insert(0, (ans, {}) if isinstance(ans, str) else ans)
+            t.lines.insert(0, ans)
             return t
-        if self.stage == "alt_confirm":
+        if st == "alt_confirm":
             return self._t(ans, self._check_line())
-        return self._t(ans, RE_ASK.get(self.stage))
+        if q == "why_ask" and st in ("salary", "salary_band"):
+            if st == "salary_band" and self.said[q] > 1: return self._offer("wa_c", ans)
+            return self._to("salary_band", "ask_salary_band", ans)
+        if q == "why_ask" and st == "company" and self.said[q] > 1: return self._skip(ans)
+        return self._again(ans)
+
+    def _hurried(self) -> Turn:
+        return self._t("pitch_quick", "ask_employment")
 
     def _stage(self, i: str, s: dict, text: str) -> Turn:
         st = self.stage
@@ -276,10 +378,20 @@ class Dialogue:
             self.asked["emp"] = 1
             return self._t("pitch1", "pitch2", "ask_qual")
         if st in ("employment", "salary", "salary_band"):
-            if s.get("annual"):
+            if s.get("big") and not self.pend and not self.asked.get("big"):
+                self.asked["big"], self.pend = 1, s["big"]
                 self.lead.setdefault("employment", "salaried")
-                self.lead.pop("salary", None)
-                return self._to("salary", "ask_salary_monthly")
+                return self._to("salary", "ask_big")
+            if self.pend:                                     # the answer to "a month, or a year?"
+                v = s.get("big") or self.pend
+                if s.get("salary") or s.get("salary_band") or s.get("employment", "salaried") != "salaried": self.pend = None
+                elif s.get("annual") or N.ANNUAL.search(text) and not N.NOT_ANNUAL.search(text): return self._annual(s["annual"] if isinstance(s.get("annual"), int) and s["annual"] is not True else v)
+                else:
+                    self.pend = v
+                    self._monthly()                           # they said it twice: believe them and move on
+                    return self._next()
+            elif s.get("big"): self.lead["salary"] = s["big"]
+            if s.get("annual"): return self._annual(s["annual"])
             if s.get("range") or (st == "salary" and not ({"salary", "salary_band", "employment"} & s.keys())):
                 self.lead.setdefault("employment", "salaried")
                 self.lead.pop("salary", None)
@@ -327,7 +439,7 @@ class Dialogue:
             if i == "yes" or (i == "info" and (says_send(text) or any(w in YES_CORE for w in toks(text))) and "नहीं" not in toks(text) and not unsure(text)):
                 return self._send()
             n = self.asked["wa"] = self.asked.get("wa", 0) + 1   # "sochta hoon" is not a yes: ask again, then let go
-            return self._t("wa_short") if n < 3 else self._t("no_link", end="declined_whatsapp")
+            return self._t(("k_think" if unsure(text) else "wa_short") if n == 1 else "again_wa") if n < 3 else self._t("no_link", end="declined_whatsapp")
         if st == "wa_other" and i == "yes" and R_YAHI.search(text) and self.wa_stage:
             return self._send()
         if st == "wa_other":
@@ -374,16 +486,15 @@ class Dialogue:
     def _closing(self, u: NLU, text: str = "") -> Turn:
         """The customer spoke during our goodbye. Do-not-call still wins; a real question gets an answer."""
         if u.intent == "dnc" and self.ended == "do_not_call":     # already promised: don't apologise all over again
-            return self._t("bye", end="do_not_call")
+            return self._t("dnc_ok", end="do_not_call")
         if u.intent in ("dnc", "loss"):
             return self._t(u.intent, end="do_not_call", actions=[{"type": "cancel_whatsapp"}, {"type": "do_not_call"}])
         if (u.intent in ("not_interested", "no") or R_NOTINT.search(N.norm(text)) or unsure(text) or R_NOSEND.search(text)) and self.ended in ("qualified", "link_sent", "form_sent"):
             return self._t("no_link", end="declined_whatsapp", actions=[{"type": "cancel_whatsapp"}])
         if u.q:
             ended = self.ended
-            if u.q in ("hurry", "lang"): return self._t("bye", end=ended)
-            ans = ("free", {"tts": u.reply, "show": u.reply}) if u.q == "other" and u.reply and not self.en else ("q_amount_link" if u.q == "amount" else ANSWERS[u.q])
-            return self._t(ans, "bye", end=ended)
+            if u.q in ("hurry", "lang", "slow", "told", "rude"): return self._t("bye", end=ended)
+            return self._t(self._answer(u, text), "bye", end=ended)
         if u.intent in ("yes", "info") and not self.asked.get("again"):   # "haan... bhej do" cut our last line short: finish it
             self.asked["again"] = 1
             return Turn(self.last, self.ended)

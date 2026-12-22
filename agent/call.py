@@ -31,6 +31,7 @@ class Call:
         self.sent_bytes = 0
         self.play_start = 0.0
         self.now_text = ""
+        self.pace = ""
         self.end_after = False
         # listening
         self.pending = ""
@@ -94,6 +95,7 @@ class Call:
         rec = {"who": "agent", "lines": [l[0] for l in turn.lines], "text": N.redact(show), "t": round(time.perf_counter() - self.t0, 2), **(meta or {})}
         self.turns.append(rec)
         await self.send(t="agent", seq=self.seq, text=show)
+        self.pace = self.dlg.pace
         self.speak_task = asyncio.create_task(self._speak(self.seq, [p[0] for p in pairs], speech_end, rec, turn.lines))
         for a in turn.actions:
             if a["type"] == "do_not_call": store.add_dnc(self.phone)
@@ -124,13 +126,13 @@ class Call:
         gap = b"\0\0" * int(C.OUT_RATE * 0.12)
         try:
             for i, text in enumerate(texts):
-                b = self.voice.cached(text)
+                b = self.voice.cached(text, self.pace)
                 if b:
                     await out(b)
                 else:
                     spoke = False
                     try:
-                        it = self.voice.stream(text).__aiter__()
+                        it = self.voice.stream(text, self.pace).__aiter__()
                         c = await asyncio.wait_for(it.__anext__(), C.TTS_FIRST_S)
                         spoke = True
                         await out(c)
@@ -150,7 +152,7 @@ class Call:
 
     def saved_audio(self, line_id: str) -> list[bytes]:
         en = self.dlg.en
-        say = lambda t: self.voice.cached(t) or b""
+        say = lambda t: self.voice.cached(t, self.pace) or self.voice.cached(t) or b""
         if line_id == "number_check":  # the number still has to be read back: digit by digit from saved clips
             return [say((DIGITS_EN if en else DIGITS)[int(c)]) for c in self.dlg.alt] + [say(render("right", self.dlg.sir, en)[0])]
         return [say(render({"callback_ok": "callback_saved"}.get(line_id, "q_advisor"), self.dlg.sir, en)[0])]
@@ -283,7 +285,8 @@ class Call:
         async def go():
             if wait: await asyncio.sleep(wait)
             last = " ".join(self.dlg.text(l)[1] for l in self.dlg.last)
-            return await self.brain.understand(text, self.dlg.stage, last, self.dlg.known(), self.log)
+            ctx = {"history": [(t["who"], t["text"]) for t in self.turns[-13:-1]], "lang": "en" if self.dlg.en else "hi", "seen": set(self.dlg.said)}
+            return await self.brain.understand(text, self.dlg.stage, last, self.dlg.known(), self.log, ctx)
         self.early = (key, self.dlg.stage, asyncio.create_task(go()))
         return self.early[2]
 
@@ -300,7 +303,7 @@ class Call:
             wait = max(0.05, C.FILLER_AFTER - (time.perf_counter() - t))
             done, _ = await asyncio.wait([think], timeout=wait)
             if not done and not self.dlg.ended:
-                b = self.voice.cached(render(("filler1", "filler2")[self.fillers % 2], self.dlg.sir, self.dlg.en)[0])
+                b = self.voice.cached(render(("filler1", "filler2")[self.fillers % 2], self.dlg.sir, self.dlg.en)[0], self.dlg.pace)
                 self.fillers += 1
                 if b:
                     self.log("filler")
