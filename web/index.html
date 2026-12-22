@@ -131,6 +131,7 @@ function on(e){
  if(typeof e.data!=='string'){const seq=new DataView(e.data).getUint32(0,true);if(seq&&seq<seqNow)return;if(seq)playing=true;out.port.postMessage({pcm:new Int16Array(e.data.slice(4))});return}
  const d=JSON.parse(e.data);
  if(d.t==='agent'){seqNow=d.seq;lastA=el('a',d.text)}
+ else if(d.t==='agent_more'){if(d.seq===seqNow&&lastA){lastA.firstChild.textContent+=' '+d.text;log.scrollTop=1e9}}
  else if(d.t==='end_of_turn')out.port.postMessage({end:d.seq});
  else if(d.t==='clear'){out.port.postMessage({clear:1});out.port.postMessage({duck:false});playing=false;if(lastA)lastA.classList.add('cut')}
  else if(d.t==='duck')out.port.postMessage({duck:d.on});

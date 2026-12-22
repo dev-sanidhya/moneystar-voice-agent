@@ -69,7 +69,8 @@ def amounts(text: str) -> list[int]:
     def close():
         nonlocal total, cur, half, has
         if has:
-            out.append(int(round(total + (cur or 0))))
+            small = cur if cur and total and total % 1e5 == 0 and 5 <= cur < 100 else 0     # "ek lakh bees" is 1,20,000, not 1,00,020
+            out.append(int(round(total + (cur or 0) + small * 999)))
         total, cur, half, has = 0.0, None, False, False
 
     for i, w in enumerate(toks):

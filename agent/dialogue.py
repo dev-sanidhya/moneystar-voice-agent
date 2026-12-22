@@ -44,6 +44,7 @@ class Dialogue:
         self.pace = ""                      # "", "fast" or "slow", on request
         self.pend: int | None = None        # "dus lakh": waiting to hear if it is a month or a year
         self.hindi_turns = 0
+        self.asking = True                  # did her last line ask for the WhatsApp go-ahead? A "haan" to anything else is not consent
         self.said: dict[str, int] = {}      # how often each question was answered
         self.wants_wa = False
         self.pitched = False
@@ -208,6 +209,8 @@ class Dialogue:
             u = NLU("no", u.q, u.slots, u.reply, u.src, u.ms)
         if self.pend and not u.q and u.intent in ("unclear", "question", "repeat") and (N.MONTHLY.search(text) or N.ANNUAL.search(text)):
             u = NLU("info", None, u.slots, None, u.src, u.ms)         # "mahine ka" answers "a month, or a year?"
+        if self.stage in DONE and u.intent == "yes" and not self.asking and not says_send(text):
+            u = NLU("info", u.q, u.slots, u.reply, u.src, u.ms, u.say, u.asks)
         i, q, s = u.intent, u.q, dict(u.slots)
         if self.stage == "closing":
             return self._closing(u, text)
@@ -265,6 +268,10 @@ class Dialogue:
         if self.stage == "callback":
             if i in ("not_interested",) or (i == "no" and not s.get("when")):
                 return self._t("not_interested", end="not_interested")
+            if not s.get("when") and i in ("info", "yes") and {"employment", "salary", "salary_band", "big", "annual", "company", "has_loan", "emi"} & s.keys():
+                self.stage = "employment"                     # they went back to the conversation: so do we
+                self.human = False
+                return self._stage(i, s, text)
             if i == "repeat":
                 return self._t("ask_callback_short")
             if not q:
@@ -408,7 +415,8 @@ class Dialogue:
             if "company" not in self.lead and i == "yes":
                 self.lead["company"] = "not shared"
             if "company" not in self.lead:
-                self.lead["company"] = "not shared" if i == "no" else (text.strip(" .।?")[:60] or "not shared")
+                asks = len(text.split()) > 6 or re.search(r"\?|क्या|कौन|कैसे|क्यों|कितन|\b(kya|kaun|kaise|kyun|what|why|how|can)\b", text, re.I)      # not a company name
+                self.lead["company"] = "not shared" if i == "no" or asks else (text.strip(" .।?")[:60] or "not shared")
             return self._next()
         if st == "loans":
             if "has_loan" not in self.lead:
@@ -436,8 +444,9 @@ class Dialogue:
                 return self._t("no_link", end="declined_whatsapp")
             if i == "no":
                 return self._to("wa_other", "wa_other")
-            if i == "yes" or (i == "info" and (says_send(text) or any(w in YES_CORE for w in toks(text))) and "नहीं" not in toks(text) and not unsure(text)):
+            if i == "yes" or (i == "info" and (says_send(text) or self.asking and any(w in YES_CORE for w in toks(text))) and "नहीं" not in toks(text) and not unsure(text)):
                 return self._send()
+            if not self.asking and not unsure(text): return self._t("again_wa")      # just talking, she hadn't asked
             n = self.asked["wa"] = self.asked.get("wa", 0) + 1   # "sochta hoon" is not a yes: ask again, then let go
             return self._t(("k_think" if unsure(text) else "wa_short") if n == 1 else "again_wa") if n < 3 else self._t("no_link", end="declined_whatsapp")
         if st == "wa_other" and i == "yes" and R_YAHI.search(text) and self.wa_stage:
