@@ -10,7 +10,7 @@ _DEV = """एक दो तीन चार पांच छह सात आठ
 assert len(_DEV) == 99
 W = {w: i + 1 for i, w in enumerate(_DEV)}
 W.update({"पाँच": 5, "छः": 6, "छे": 6, "पन्द्रह": 15, "पचत्तर": 75, "पिचहत्तर": 75, "पच्चासी": 85, "पिचासी": 85, "शून्य": 0, "ज़ीरो": 0, "जीरो": 0})
-_ROM = dict(ek=1, do=2, teen=3, char=4, chaar=4, paanch=5, panch=5, chhe=6, chah=6, che=6, saat=7, aath=8, nau=9, das=10, gyarah=11,
+_ROM = dict(ek=1, do=2, teen=3, char=4, chaar=4, paanch=5, panch=5, chhe=6, chah=6, che=6, saat=7, aath=8, nau=9, das=10, dus=10, gyarah=11, gyara=11,
             barah=12, terah=13, chaudah=14, pandrah=15, solah=16, satrah=17, atharah=18, unnis=19, bees=20, pachis=25, pachees=25,
             tees=30, paintis=35, chalis=40, chaalis=40, paintalis=45, pachas=50, pachaas=50, pachpan=55, saath=60, painsath=65,
             sattar=70, pachhattar=75, pachattar=75, pichattar=75, assi=80, pachasi=85, pichasi=85, nabbe=90, pachanve=95, zero=0)
@@ -23,6 +23,9 @@ _HALF = {"साढ़े", "साढे", "sadhe", "saadhe", "saade"}
 _UNIT = {"हज़ार": 1e3, "हजार": 1e3, "hazar": 1e3, "hazaar": 1e3, "thousand": 1e3, "k": 1e3, "लाख": 1e5, "lakh": 1e5, "lakhs": 1e5,
          "lac": 1e5, "करोड़": 1e7, "crore": 1e7, "सौ": 100, "sau": 100, "hundred": 100}
 ANNUAL = re.compile(r"\b(lpa|ctc|annual(ly)?|per year|yearly|per annum|saal(ana)?)\b|सालाना|साल का|साल की|साल में|पैकेज|\bpackage\b", re.I)
+
+MONTHLY = re.compile(r"\b(monthly|month|per month|mahine?|maheene?|mahina|har mah\w*|in.?hand)\b|महीन|मंथली|महिन|हर माह", re.I)
+NOT_ANNUAL = re.compile(r"(साल|saal|annual\w*|yearly|package|पैकेज)\S*( का| की| ka| ki)? (नहीं|nahi|not)|not (annual|yearly|per year)", re.I)
 
 
 def norm(t: str) -> str:
@@ -114,7 +117,7 @@ def amounts(text: str) -> list[int]:
 
 
 def salary(text: str) -> tuple[int | None, str]:
-    """(monthly salary, note). note: '' ok, 'annual' needs a monthly figure, 'range' straddles, 'none'."""
+    """(figure, note). note: '' it is monthly; 'annual' per year; 'big' could be either; 'range' straddles; 'none'."""
     vals = [v for v in amounts(text) if v >= 5]
     if not vals:
         return None, "none"
@@ -122,11 +125,28 @@ def salary(text: str) -> tuple[int | None, str]:
     big = [v for v in fixed if 3000 <= v <= 10_000_000]
     if not big:
         return None, "none"
-    if ANNUAL.search(text) or max(big) >= 1_000_000:
-        return None, "annual"
+    monthly = MONTHLY.search(text) and (not ANNUAL.search(text) or NOT_ANNUAL.search(text))
+    if not monthly and ANNUAL.search(text): return next((int(v * 1e5) for v in vals if v < 200), max(big)), "annual"      # "12 LPA"
+    if not monthly and max(big) >= 1_000_000: return max(big), "big"      # "dus lakh": a month or a year? ask once
     if len(big) >= 2 and re.search(r"\d\s*(-|से|se|to|या|ya|or)\s*\d", norm(text).replace(" - ", "-")):
         return (big[0], "range")
     return big[-1], ""
+
+
+def say(n: int, en: bool = False) -> str:
+    """7000 -> 'सात हज़ार रुपये', for figures worked out during the call."""
+    n, out = int(n), []
+    names = ("crore", "lakh", "thousand", "hundred") if en else ("करोड़", "लाख", "हज़ार", "सौ")
+
+    def small(k):
+        if not en: return _DEV[k - 1]
+        e = {v: w for w, v in _EN.items()}
+        return e[k] if k in e else f"{e[k // 10 * 10]} {e[k % 10]}"
+    for u, name in zip((10**7, 10**5, 1000, 100), names):
+        k, n = divmod(n, u)
+        if k: out.append(f"{small(min(k, 99))} {name}")
+    if n or not out: out.append(small(n) if n else ("zero" if en else "ज़ीरो"))
+    return " ".join(out) + (" rupees" if en else " रुपये")
 
 
 def digits(text: str) -> str:
@@ -155,8 +175,14 @@ def phone(d: str) -> str | None:
     return d if len(d) == 10 and d[0] in "6789" else None
 
 
+_DW = "(?:" + "|".join(sorted((re.escape(w) for w, v in W.items() if v < 10), key=len, reverse=True)) + r"|\d)"
+_SPOKEN_SECRET = re.compile(r"(?i)((?:otp|pin|cvv|aadhaa?r|card|ओटीपी|पिन|आधार|कार्ड)(?:\W+\S+){0,3}?\W+)" + _DW + r"(?:[\s,।.-]+" + _DW + r"(?![^\s,।.-])){2,}")
+_SPOKEN_LONG = re.compile(r"(?i)(?<![^\s,।.-])" + _DW + r"(?:[\s,।.-]+" + _DW + r"(?![^\s,।.-])){11,}")
+
+
 def redact(text: str) -> str:
     """Hide card, Aadhaar, account numbers, OTP-like codes and PAN before anything is stored or shown."""
     t = re.sub(r"\b[A-Za-z]{5}\d{4}[A-Za-z]\b", "[PAN hidden]", text or "")
     t = re.sub(r"(?<!\d)(?:\d[ -]?){12,19}(?!\d)", "[number hidden] ", t)
+    t = _SPOKEN_LONG.sub("[number hidden]", _SPOKEN_SECRET.sub(r"\1[hidden]", t))      # read out in words
     return re.sub(r"(?i)((?:otp|pin|cvv|ओटीपी|पिन)\D{0,15})\d{3,8}", r"\1[hidden]", t).strip()
