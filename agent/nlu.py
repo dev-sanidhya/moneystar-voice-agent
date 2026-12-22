@@ -275,7 +275,6 @@ def says_send(text: str) -> bool:
 
 R_ALWAYS = re.compile(r"बार बार|baar baar|दोबारा|दुबारा|dobara|dubara|फिर से|phir se|कभी|kabhi|again|never|roz roz|रोज़? रोज़?", re.I)
 R_DISTRESS = re.compile(r"(job|naukri|नौकरी|जॉब).{0,12}(chali|chhoot|chhut|चली|छूट|lost)|lost my job|(emi|kist|किस्त|loan).{0,18}(nahi|नहीं) (bhar|de|भर|दे|chuka|चुका) (pa|पा)|can.?t pay|बीमार|hospital|bimaar", re.I)
-R_ENGLISH = re.compile(r"(in|speak|talk|understand|only) english|(english|इंग्लिश|अंग्रेजी|अंग्रेज़ी) (में|mein|me|please|बोल|bol|only)|(my |मेरी )?(hindi|हिंदी) (is |isn|not |नहीं|theek)|(don.?t|not|can.?t) (speak|understand|know|comfortable).{0,12}hindi|no hindi", re.I)
 R_ANYLANG = re.compile(r"tamil|telugu|kannada|malayalam|bengali|bangla|marathi|gujarati|punjabi|odia|तमिल|तेलुगु|कन्नड़|मलयालम|बंगाली|मराठी|गुजराती|पंजाबी", re.I)
 R_ABUSE = re.compile(r"चूतिया|चूतिये|मादरच|बहनच|भोसड़ी|हरामी|हरामखोर|कमीने|गांडू|fuck|bastard|\bmc\b|\bbc\b|chutiya|madarch|behench|bhosdi|harami", re.I)
 _FAM = r"(पापा|मम्मी|पति|पत्नी|साहब|दादा|बीवी|husband|wife|papa|mummy|mum|dad|father|mother|pati|patni|sahab|hubby|(?:मेरे|mere|my) (?:son|brother|bhai|भाई|bete|बेटे|bhaiya|भैया))"

@@ -2,7 +2,7 @@
 SCRIPT with the wrong meaning is the dangerous mistake: a confident recorded answer to something they didn't ask. No network.
 python -m scripts.check_routing"""
 from agent.dialogue import DONE, Dialogue
-from agent.nlu import NLU, rules
+from agent.nlu import NLU
 from agent.call import Call
 
 M = "model"          # must not be answered from the script

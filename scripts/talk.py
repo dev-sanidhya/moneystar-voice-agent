@@ -2,7 +2,6 @@
 Uses about one request per line of the free quota."""
 import asyncio, sys, time
 import aiohttp
-from agent import config as C, writer as W
 from agent.call import Call
 from agent.nlu import Brain
 

@@ -1,10 +1,9 @@
 """Whole pipeline over real sockets, with a fake Plivo and a fake LLM."""
 import array, asyncio, json, math
-import pytest, pytest_asyncio
+import pytest_asyncio
 from aiohttp import ClientSession, web, WSMsgType
 from aiohttp.test_utils import TestServer
 from agent import config as C, server
-from agent.script import render
 
 
 class Fake:

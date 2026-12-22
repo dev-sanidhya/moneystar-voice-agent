@@ -1,7 +1,6 @@
 """How well and how fast is speech recognised? Plays 8 spoken replies in real time, side by side.   python -m scripts.check_hearing"""
 import asyncio, time
 import aiohttp
-from agent import config as C
 from agent.speech import STT
 from scripts.simulate import F, tts
 

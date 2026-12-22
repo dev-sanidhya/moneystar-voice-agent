@@ -269,7 +269,6 @@ class Voice:
     def __init__(self, http: aiohttp.ClientSession):
         self.http = http
         self.mem: dict[str, bytes] = {}
-        self.chars = 0
         self.dir = C.ROOT / "cache"
         self.dir.mkdir(exist_ok=True)
 
@@ -299,7 +298,6 @@ class Voice:
                         if r.status in (429, 502, 503) and attempt < 2:
                             await asyncio.sleep(0.3 * (attempt + 1)); continue
                         raise RuntimeError(f"Koyal {r.status}: {body}")
-                    self.chars += len(indian(text))
                     odd = b""
                     async for c in r.content.iter_any():
                         c = odd + c

@@ -4,7 +4,7 @@ import pytest
 from agent import config as C, store
 from agent.dialogue import Dialogue
 from agent.nlu import NLU, Brain, clean, fallback, rules, settle
-from agent.script import L, STATIC, render
+from agent.script import L, render
 from agent.script_en import E
 from tests.test_call import rig  # noqa: F401
 from tests.test_dialogue import at_wa_a, ask, go, ids, info, NO, Y
@@ -149,7 +149,7 @@ async def test_number_that_said_dnc_cannot_be_called_again(rig):
 
 
 async def test_restart_during_a_call_saves_the_log(rig):
-    from agent.server import S, shutdown
+    from agent.server import shutdown
     f, c = rig; await c.finish_playing(); await shutdown(c.srv.app)
     assert json.loads(next((c.root / "calls").glob("*.json")).read_text())["outcome"] == "server_restart"
 

@@ -1,7 +1,7 @@
 """Improvising customers, each played by an LLM, against the real understanding layer and call flow (text, no audio).
 Hard checks are in code; a strict LLM judge then looks for replies that don't fit. Results go to calls/personas/.
 python -m scripts.personas [A | B | C | name ...]"""
-import asyncio, json, sys, time
+import asyncio, json, sys
 import aiohttp
 from agent import config as C, numbers as N
 from agent.dialogue import Dialogue
