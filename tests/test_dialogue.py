@@ -74,7 +74,7 @@ def test_not_interested_and_dnc_any_stage():
     assert [a["type"] for a in t.actions] == ["cancel_whatsapp", "do_not_call"]
 
 
-@pytest.mark.parametrize("q", [q for q in ANSWERS if q not in ("sensitive", "hurry", "lang", "distress")] + ["amount"])
+@pytest.mark.parametrize("q", [q for q in ANSWERS if q not in ("sensitive", "hurry", "lang", "distress", "slow", "rude")] + ["amount"])
 def test_every_question_returns_to_flow(q):
     for d, back in ((at_wa_a(), "wa_short"),):
         t = go(d, ask(q)); assert len(t.lines) == 2 and ids(t)[1] == back and not t.end
@@ -122,7 +122,7 @@ def test_no_whatsapp_nothing_sent():
 
 
 def test_maybe_is_not_a_yes():
-    d = at_wa_a(); assert ids(go(d, (NLU("info"), "मैं सोचकर बताता हूँ"))) == ["wa_short"] and not d.actions
+    d = at_wa_a(); assert ids(go(d, (NLU("info"), "मैं सोचकर बताता हूँ"))) == ["k_think"] and not d.actions
     assert go(d, NLU("info"), NLU("info")).end == "declined_whatsapp"
 
 
@@ -204,7 +204,7 @@ def test_fallback(): assert fallback("कल शाम को call करना 
 
 def test_script_is_clean():
     for k in L:
-        kw = dict(when="x", spoken="x", number="x")
+        kw = dict(when="x", spoken="x", number="x", amt="x", emi="x", io="x", amt_s="x", emi_s="x", io_s="x")
         for s in ("sir", "ma'am"):
             tts, show = render(k, s, **{a: b for a, b in kw.items() if "{" + a in "".join(L[k])})
             assert "{" not in tts + show and "\u2014" not in tts + show and "\u2013" not in tts + show

@@ -1,14 +1,16 @@
 """Phone the running agent with real speech, in real time. The customer is a synthetic voice, so speech recognition hears actual audio.
-Calls run side by side, about a minute and a half in all.   python -m scripts.simulate [phone] [name ...]   ("phone" = 8 kHz line with noise)"""
-import array, asyncio, json, math, random, sys, time
+Calls run side by side, about a minute and a half in all.   python -m scripts.simulate [phone] [office] [record] [name ...]   ("phone" = 8 kHz line with noise)"""
+import array, asyncio, json, math, random, subprocess, sys, time
 import aiohttp
 from agent import config as C
 from agent.speech import auth, mac_voice
 
 PHONE = "phone" in sys.argv
-BUDGET = 105  # seconds per call
-F, M = "6uWzc4xFj31t4jNJUaED", C.VOICES["Ishaan"]  # Meera, Ishaan
-# each step: what to say; "@1.5 text" talks over the agent 1.5 s into his line
+RECORD = "record" in sys.argv   # save what both sides heard to recordings/<name>.mp3
+OFFICE = array.array("h", (C.ROOT / "web" / "office.wav").read_bytes()[44:]) if "office" in sys.argv else None   # our background sound leaking into their microphone
+BUDGET = 230  # seconds per call
+F, M = "6uWzc4xFj31t4jNJUaED", "nzWUWk5ShuIYGSosxESk"  # Meera, Ishaan
+# each step: what to say; "@1.5 text" talks over the agent 1.5 s into her line
 CALLS = {
  "case_a": (M, ["हाँ जी, बताइए", "@3 मैं salaried हूँ, नब्बे हज़ार salary है", "Infosys में हूँ", "हाँ, HDFC का loan है, बाईस हज़ार EMI जाती है", "@4 इससे CIBIL खराब तो नहीं होगा?", "हाँ, भेज दो"], "qualified"),
  "case_b": (M, ["हाँ बोलिए", "@3 salaried हूँ, पैंतालीस हज़ार मिलते हैं", "@5 जब offer ही नहीं था, तो call क्यों किया?", "ठीक है, भेज दो"], "link_sent"),
@@ -21,6 +23,8 @@ CALLS = {
  "english": (F, ["Sorry, can we speak in English? My Hindi is not great.", "Yes, go ahead", "@3 I am self employed, I run a bakery", "Yes, please send it"], "form_sent"),
  "wife": (F, ["@2 ये मेरे husband का number है, वो अभी घर पर नहीं हैं"], "callback"),
  "maybe": (M, ["हाँ बोलिए", "@2 मेरा business है", "ठीक है, wife से पूछकर बताता हूँ", "नहीं, रहने दो", "नहीं"], "declined_whatsapp"),
+ "friend": (M, ["हाँ बोलिए", "@4 जल्दी बताओ यार, short में", "salaried हूँ", "दस लाख", "महीने का", "salary क्यों पूछ रहे हो इतना", "Infosys", "हाँ, HDFC का loan है, बाईस हज़ार EMI", "मैं आपको अपनी salary slip क्यों भेजूँ?", "Can you speak in English?", "नहीं नहीं, हिंदी में बात करो", "ठीक है, भेज दो"], "qualified"),
+ "curious": (F, ["हाँ जी बोलिए", "@3 इसमें क्या क्या मिलता है?", "credit card का बकाया भी transfer हो जाएगा क्या?", "दस लाख पर EMI कितनी बनेगी?", "कोई hidden charges हैं क्या?", "salaried हूँ, नब्बे हज़ार", "Wipro में हूँ", "नहीं, कोई loan नहीं है", "तीन साल के बाद क्या होगा?", "हाँ, भेज दीजिए"], "qualified"),
  "silent": (M, [], "no_response"),
 }
 
@@ -48,19 +52,43 @@ def phone_line(pcm: bytes) -> bytes:
     return bytes(b)
 
 
+class Tape:
+    """Both sides on one timeline. An interruption cuts the agent exactly where the customer stopped hearing him."""
+    def __init__(self): self.t0 = time.perf_counter(); self.agent = array.array("h"); self.cust = array.array("h"); self.end = 0
+    def now(self): return int((time.perf_counter() - self.t0) * C.OUT_RATE)
+    def play(self, pcm):
+        at = max(self.now(), self.end)
+        self.agent.extend([0] * (at - len(self.agent))); self.agent.frombytes(pcm); self.end = len(self.agent)
+    def clear(self): self.end = min(self.end, self.now()); del self.agent[self.end:]
+    def said(self, pcm):                                  # 16 kHz to 24 kHz
+        a = array.array("h", pcm); n = len(a)
+        self.cust.extend([0] * (self.now() - len(self.cust)))
+        self.cust.extend(int(a[int(i / 1.5)] * (1 - (i / 1.5) % 1) + a[min(n - 1, int(i / 1.5) + 1)] * ((i / 1.5) % 1)) for i in range(int(n * 1.5)))
+    def save(self, name):
+        n = max(len(self.agent), len(self.cust)); a, c = self.agent, self.cust
+        a.extend([0] * (n - len(a))); c.extend([0] * (n - len(c)))
+        mix = array.array("h", (max(-32767, min(32767, x + y)) for x, y in zip(a, c)))
+        d = C.ROOT / "recordings"; d.mkdir(exist_ok=True)
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "s16le", "-ar", str(C.OUT_RATE), "-ac", "1", "-i", "-", "-b:a", "96k", str(d / f"{name}.mp3")], input=mix.tobytes(), check=True)
+
+
 async def call(h, name):
     voice, steps, want = CALLS[name]
     audio = await asyncio.gather(*(tts(h, voice, s.split(" ", 1)[1] if s[0] == "@" else s) for s in steps))
     if PHONE: audio = [phone_line(a) for a in audio]
     ev, out, lat, heard = asyncio.Queue(), bytearray(), [], []
     async with h.ws_connect(f"ws://localhost:{C.PORT}/call?phone=9{random.randint(10**8, 10**9 - 1)}&title={'maam' if voice == F else 'sir'}") as ws:
-        live = True
+        live, tape = True, Tape()
 
         async def mic():
-            nxt = time.perf_counter()
+            nxt, k = time.perf_counter(), 0
             while live and not ws.closed:
                 c = bytes(out[:640]); del out[:640]
-                await ws.send_bytes(c.ljust(640, b"\0")); nxt += 0.02
+                c = c.ljust(640, b"\0")
+                if OFFICE:
+                    o = OFFICE[k:k + 320]; k = (k + 320) % (len(OFFICE) - 320)
+                    c = array.array("h", (max(-32767, min(32767, x + y // 3)) for x, y in zip(array.array("h", c), o))).tobytes()
+                await ws.send_bytes(c); nxt += 0.02
                 await asyncio.sleep(max(0, nxt - time.perf_counter()))
 
         async def rx():
@@ -70,6 +98,7 @@ async def call(h, name):
                 await asyncio.sleep(d); await ws.send_json({"t": "played", "seq": s}); await ev.put(("quiet", s))
             async for m in ws:
                 if m.type == aiohttp.WSMsgType.BINARY:
+                    if RECORD: tape.play(m.data[4:])
                     if int.from_bytes(m.data[:4], "little") == seq:
                         if not got: t0 = time.perf_counter(); await ev.put(("talking", seq))
                         got += len(m.data) - 4
@@ -79,7 +108,9 @@ async def call(h, name):
                         if timer: timer.cancel()
                         seq, got = d["seq"], 0
                     elif d["t"] == "end_of_turn": timer = asyncio.create_task(played(seq, max(0, got / 48000 - (time.perf_counter() - t0))))
-                    elif d["t"] == "clear" and timer: timer.cancel()
+                    elif d["t"] == "clear":
+                        tape.clear()
+                        if timer: timer.cancel()
                     elif d["t"] == "latency": lat.append(d["ms"])
                     elif d["t"] == "heard" and d["final"]: heard.append(d["text"])
                     elif d["t"] in ("ended", "error"): await ev.put(("end", d)); return
@@ -94,15 +125,18 @@ async def call(h, name):
                         over = steps[i][0] == "@"
                         if k == ("talking" if over else "quiet"):
                             await asyncio.sleep(float(steps[i][1:].split()[0]) if over else 0.4)
-                            out.extend(audio[i]); i += 1
+                            out.extend(audio[i])
+                            if RECORD: tape.said(audio[i])
+                            i += 1
         except TimeoutError: end = {"outcome": "TIMEOUT"}
         live = False
         for t in tasks: t.cancel()
+    if RECORD: await asyncio.to_thread(tape.save, name + ("_noisy_line" if PHONE else ""))
     return name, end.get("outcome", end.get("message")), want, lat, heard, steps, end.get("lead")
 
 
 async def main():
-    names = [a for a in sys.argv[1:] if a != "phone"] or list(CALLS)
+    names = [a for a in sys.argv[1:] if a not in ("phone", "record", "office")] or list(CALLS)
     async with aiohttp.ClientSession() as h:
         res = await asyncio.gather(*(call(h, n) for n in names), return_exceptions=True)
     every = []
@@ -113,5 +147,5 @@ async def main():
         print(f"\n{'PASS' if got == want else 'FAIL'} {n}: {got} (expected {want})  replies {lat} ms  {json.dumps(lead, ensure_ascii=False)}")
         for s in steps: print("   said ", s)
         for x in heard: print("   heard", x)
-    if every: every.sort(); print(f"\nCustomer stops -> Sumit starts: p50 {every[len(every)//2]} ms, max {every[-1]} ms, {len(every)} replies")
+    if every: every.sort(); print(f"\nCustomer stops -> Neha starts: p50 {every[len(every)//2]} ms, max {every[-1]} ms, {len(every)} replies")
 if __name__ == "__main__": asyncio.run(main())

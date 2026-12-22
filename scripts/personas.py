@@ -79,7 +79,7 @@ async def play(h, brain, name):
     hist = [{"role": "system", "content": ROLE.format(who=who)}]
     for turn in range(16):
         said = " ".join(d.text(l)[1] for l in t.lines)
-        if said: log.append(("SUMIT", said, [l[0] for l in t.lines]))
+        if said: log.append(("NEHA", said, [l[0] for l in t.lines]))
         if t.end: break
         hist.append({"role": "user", "content": said or "(silence)"})
         x = (await chat(h, hist)).strip().replace("\n", " ")
@@ -102,8 +102,8 @@ async def play(h, brain, name):
     if "sir" in chk and d.sir != chk["sir"]: bad.append("called her sir")
     if chk.get("english") and not d.en: bad.append("did not switch to English")
     if chk.get("no_salary") and ("salary" in d.lead): bad.append("invented a salary")
-    if "turns" in chk and sum(l[0] == "SUMIT" for l in log) > chk["turns"]: bad.append("talked to a machine")
-    agent = " ".join(l[1] for l in log if l[0] == "SUMIT").lower()
+    if "turns" in chk and sum(l[0] == "NEHA" for l in log) > chk["turns"]: bad.append("talked to a machine")
+    agent = " ".join(l[1] for l in log if l[0] == "NEHA").lower()
     bad += [f"said '{w}'" for w in chk.get("never", []) if w.lower() in agent]
     if d.ended == "do_not_call" and W in types and "cancel_whatsapp" not in types: bad.append("WhatsApp after do not call")
     text = "\n".join(f"{a}: {N.redact(b)}" for a, b, _ in log)

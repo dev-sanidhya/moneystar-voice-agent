@@ -67,7 +67,7 @@ async def rig(monkeypatch, tmp_path):
             if (await (await h.get(srv.make_url("/health"))).json())["ready"]: break
             await asyncio.sleep(0.01)
         ws = await h.ws_connect(srv.make_url("/call?phone=9876543210")); c = Client(ws)
-        await c.agent("Main Sumit")
+        await c.agent("Main Neha")
         for _ in range(200):
             if f.stt: break
             await asyncio.sleep(0.01)
@@ -84,7 +84,7 @@ async def test_happy_path_is_fast_and_closes_the_paid_stream(rig):
         await c.finish_playing(); await f.said(said); await c.agent(expect)
     await c.finish_playing()
     end = await c.wait(lambda m: m["t"] == "ended"); assert end["outcome"] == "qualified" and end["lead"]["salary"] == 90000
-    lat = [m["ms"] for m in c.msgs if m["t"] == "latency"]; assert len(lat) == 5 and max(lat) < 800, lat
+    lat = [m["ms"] for m in c.msgs if m["t"] == "latency"]; assert len(lat) == 5 and max(lat) < 900, lat      # the fake marks speech as ending in audio that is 0.1 s old (Gate), so this reads 0.1 s high
     await asyncio.sleep(0.1); assert f.closed == 1
     log = json.loads(next((c.root / "calls").glob("*.json")).read_text()); assert log["outcome"] == "qualified" and log["usage"]["llm_calls"] == 0
 
@@ -151,14 +151,16 @@ async def test_silence_then_goodbye(rig, monkeypatch):
     f, c = rig
     monkeypatch.setattr(C, "SILENCE_S", 0.3); await c.finish_playing()
     # patience for the first check was set at call start
-    await c.agent("awaaz aa rahi hai", 8); await c.finish_playing(); await c.agent("ek minute le sakta", 3); await c.finish_playing(); await c.agent("awaaz nahi aa rahi", 3)
+    await c.agent("awaaz aa rahi hai", 8); await c.finish_playing(); await c.agent("ek minute le sakti", 3); await c.finish_playing(); await c.agent("awaaz nahi aa rahi", 3)
     await c.finish_playing(); assert (await c.wait(lambda m: m["t"] == "ended"))["outcome"] == "no_response"
 
 
 async def test_bad_client_input_is_survived(rig):
     f, c = rig
     for bad in ("[1,2]", "5", "not json", '{"t":"played","seq":"x"}', '{"t":9}'): await c.ws.send_str(bad)
-    await c.ws.send_bytes(b"\0" * 641); await c.ws.send_bytes(b"\0" * 639); await asyncio.sleep(0.1)
+    await c.ws.send_bytes(b"\0" * 641); await c.ws.send_bytes(b"\0" * 639)
+    for _ in range(8): await c.ws.send_bytes(b"\0" * 640)
+    await asyncio.sleep(0.1)
     assert f.audio % 2 == 0 and f.audio >= 1280; await c.finish_playing(); await f.said("हाँ"); await c.agent("Flexi Overdraft")
 
 

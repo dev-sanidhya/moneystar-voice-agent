@@ -53,7 +53,7 @@ async def main():
                 while not ws.closed:
                     await ws.send_bytes(bytes(640)); nxt += 0.02; await asyncio.sleep(max(0, nxt - time.perf_counter()))
             m = asyncio.create_task(mic())
-            await c.agent("Main Sumit", 10)
+            await c.agent("Main Neha", 10)
             for said, want in (("हाँ बोलिए", "Flexi Overdraft"), ("salaried हूँ 90000", "kaun si company"), ("मैं TCS में हूँ", "Got it"), ("HDFC का loan है 20000 EMI", "latest salary slip"), ("CIBIL खराब होगा क्या", "soft inquiry"), ("हाँ", "Done sir")):
                 await asyncio.sleep(1.5); await c.finish_playing(); await f.said(said); await c.agent(want, 10)
             await c.finish_playing(); ends.append((await c.wait(lambda x: x["t"] == "ended", 10))["outcome"])
