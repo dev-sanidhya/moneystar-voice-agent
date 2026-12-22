@@ -19,10 +19,15 @@ Reported: loop on "dus lakh", lost context, thrown by "salary slip kyun bhejun",
 - Product knowledge in one file (agent/knowledge.py, 27 topics). Figures from Bajaj's public pages or placeholders; MoneyStar must confirm (table in SCRIPT_CHANGES.md).
 - Figures only ever come from approved lines. The model's own words (guarded) are used for open chat and when the same objection comes back.
 - Model sees the last 12 turns. No question more than twice. One check for "a month or a year".
-- Language switches both ways, and plain Hindi lines exist. Pace: fast 1.2, slow 0.92.
+- Language switches both ways, and plain Hindi lines exist. Pace: normal 1.15 (raised from 1.05 on 23 Dec at Sanidhya's request), fast 1.2 (the Koyal maximum), slow 0.92.
 - Neha (Koyal Ritika) replaces Sumit; VOICE=Meera is the other choice.
 - English words go to the voice in Devanagari (agent/accent.py) because the Hindi voices reject en-IN and read Latin spelling with a foreign accent.
 - Tests: 366 offline. Spoken calls with office sound leaking in: friend, curious and english pass, typical reply 0.8 s, longest 2.2 s with free LLM quota used up.
+- 23 Dec: smart routing. Script first; the model only when the script has no answer, the same thing comes up again, or the rules aren't sure (Call._prepare, fresh, _unrepeat). Offline replay of past spoken calls: 79% script; hard conversations 44%; plan on 60 to 70%.
+- Do not spend Plivo credit on tests: offline tests only unless Sanidhya asks. RECORD_LINES=0 by default.
+- Still to build: call recording and 6-month storage (LOG_DAYS is 30 now). Facts are in writer.FACTS and knowledge.py: change both.
+- Long parts (over 25 words) always at 1.2x.
+- Free quotas can't carry this for real use: Groq gives 100 requests a day per model, and one call needs about 10 to 15. Buy OpenAI credit before the demo.
 - Office sound plays in the browser. Mayna turned even faint murmur into words, so agent/speech.py Gate only passes audio at speaking level. This also helps in a noisy demo room.
 - The friend's call itself was not in calls/, so the failures were rebuilt from the description (tests/test_live_call.py).
 

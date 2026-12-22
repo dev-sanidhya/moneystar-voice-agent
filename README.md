@@ -9,14 +9,18 @@ Without a Plivo key it runs in test mode: Gemini transcription, Groq or Gemini f
     .venv/bin/python scripts/setup_keys.py      # once: Plivo token and one LLM key
     .venv/bin/python -m agent.server            # then open http://localhost:8080 in Chrome
 
-The first start generates all script audio once (a few minutes, roughly Rs 50 of Koyal credit for all languages and speeds) and saves it in `cache/`. Use headphones or a quiet room.
+Start-up never records by itself, to protect Koyal credit. After changing a line, start once with `RECORD_LINES=1`, which generates the missing audio (a few minutes, roughly Rs 50 of Koyal credit for all languages and speeds) and saves it in `cache/`. Use headphones or a quiet room.
 Fresh setup: `uv venv -p 3.13 .venv && uv pip install -p .venv/bin/python -r requirements.txt`
 
 ## How it replies quickly and accurately
 
-- The LLM never writes the pitch. It returns what the customer meant and the details they gave. `agent/dialogue.py` picks the next approved line.
-- Approved lines are already recorded in Koyal's voice, so there is no voice delay. Only live text (callback time, read-back number, off-script answers) is generated on the call.
-- Obvious replies ("haan", "nahi", "85 hazaar") skip the LLM.
+- **Script first.** If the rules are certain what the customer meant and the recorded answer hasn't been used yet, it plays at once: no model call.
+- **The model steps in** (`agent/writer.py`) when the script has no answer, when the same thing is asked again, or when the rules aren't sure. It sees the whole conversation and starts speaking after its first sentence. Then the call goes back to the script.
+- If the model is down, a recorded fact may play one second time, then she offers the advisor. `LLM_ALWAYS=1` makes the model write everything.
+- `agent/dialogue.py` still decides where the call goes, what is sent and when it ends.
+- Every sentence is checked before it is spoken: real figures only, no promises, no OTP requests, nothing she has already said. If none survive, or the model takes over 2.8 s, the approved recorded line plays.
+- Gemini Flash-Lite answers first; if it is slow, Qwen on Groq and others are asked too. `LLM_SPEAKS=0` goes back to approved lines only.
+- Anything over 25 words is spoken at 1.2x, shorter replies at 1.15x.
 - Thinking starts on partial words, before the final transcript. If the customer goes on, it is thrown away and the two halves are joined.
 
 ## How she holds a conversation
@@ -31,9 +35,9 @@ Fresh setup: `uv venv -p 3.13 .venv && uv pip install -p .venv/bin/python -r req
 
 ## Guardrails (in code, not in the prompt)
 
-- **Rates and claims** exist only in `agent/script.py`, `agent/script_en.py` and `agent/knowledge.py`. Off-script answers can't contain a number, promise, question or Roman Hindi (`guard`).
+- **Rates and claims** come only from the facts in `agent/writer.py` (`FACTS`), which must match `agent/script.py`, `agent/script_en.py` and `agent/knowledge.py`. Every sentence with an unknown figure or a promise is dropped (`writer.check`).
 - **Facts:** a salary or EMI is saved only if the customer said that figure, and an EMI can't overwrite a salary. A correction after the offer changes the plan.
-- **Consent:** WhatsApp needs a clear yes or "bhej do". "Sochta hoon", "wife se poochkar" and "mat bhejo" never send.
+- **Consent:** WhatsApp needs a clear yes, given after she has actually asked, or "bhej do". "Sochta hoon", "wife se poochkar" and "mat bhejo" never send.
 - **Do not call** beats everything else, cancels a queued WhatsApp, and blocks the number for all later calls (`data/do_not_call.txt`, stored as hashes).
 - **Who answered:** voicemail gets no pitch. A child or family member hears nothing about loans. A death in the family means no more calls.
 - **Money trouble:** she stops selling, says something kind and offers to end the call.
@@ -56,13 +60,15 @@ Fresh setup: `uv venv -p 3.13 .venv && uv pip install -p .venv/bin/python -r req
 
 ## Test
 
-    .venv/bin/python -m pytest -q -n 6           # 366 offline tests, about 20 s (20,000 random conversations included)
+    .venv/bin/python -m pytest -q -n 6           # 511 offline tests, about 20 s (20,000 random conversations included)
     .venv/bin/python -m scripts.personas         # 26 improvising customers played by an LLM; also takes A, B, C or names
     .venv/bin/python -m scripts.check_accuracy   # 50 customer replies; add `fresh` for 25 more, `rules` for no LLM
     .venv/bin/python -m scripts.check_hearing    # speech recognition accuracy and delay
     .venv/bin/python -m scripts.check_voice      # how fast Koyal starts speaking
     .venv/bin/python -m scripts.check_pronunciation  # words Koyal may mispronounce; add `en`
     .venv/bin/python -m scripts.simulate         # spoken calls (server must be running); add `phone` for a noisy 8 kHz line, `office` for background sound
+    .venv/bin/python -m scripts.check_routing    # 88 tricky sentences: script or model? free, no network
+    .venv/bin/python -m scripts.talk friend      # a long text conversation with the real model; also rude, english
     .venv/bin/python -m scripts.many_calls 30    # 30 calls at once with fake services
 
 `python -m scripts.show_call 3` prints the last three calls. Settings (`VOICE=Ritika|Meera`, `PACE`, `PACE_FAST`, `PORT`, model names) are in `agent/config.py`. Each call is logged in `calls/`, with latency and cost.
