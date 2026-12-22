@@ -4,7 +4,8 @@ import array, asyncio, base64, hashlib, json, tempfile, time, wave
 from urllib.parse import urlencode
 import aiohttp
 from . import config as C
-from .script import DIGITS, DIGITS_EN, STATIC, STATIC_EN, render
+from .accent import indian
+from .script import DIGITS, DIGITS_EN, STATIC, STATIC_EN, STATIC_HI, render
 
 KEYTERMS = ["Bajaj Finserv", "Bajaj Finance", "MoneyStar", "CIBIL", "EMI", "OD", "overdraft", "balance transfer", "salaried", "self-employed",
             "business", "housewife", "HDFC", "ICICI", "Axis", "Kotak", "SBI", "IDFC", "Tata Capital", "personal loan", "salary slip", "WhatsApp", "PAN", "Aadhaar", "OTP", "robot", "recording", "loan advisor"]
@@ -37,6 +38,34 @@ class Pause:
             self.talking, self.loud = False, 0.0
             return "stop"
         return None
+
+
+class Gate:
+    """Only the person at the microphone reaches the recogniser. Mayna turns even a faint murmur (our office sound, people across
+    the room) into words, however quiet, so anything well below speaking level is sent as silence. Audio runs 0.1 s late, to keep the
+    soft start of a word. That costs no reply time: we wait 0.25 s of silence before asking for the text anyway."""
+    LATE_S, HANG_S = 0.1, 0.6
+
+    def __init__(self): self.line, self.held, self.open_for, self.noise, self.loud = [], 0.0, 0.0, 120.0, 0.0
+
+    def __call__(self, pcm: bytes, w: float) -> list[tuple[bytes, float]]:
+        n = len(pcm) / 2 / C.IN_RATE
+        a = array.array("h", pcm)[::4]
+        rms = (sum(x * x for x in a) / max(1, len(a))) ** 0.5
+        if rms > max(300, self.noise * 2.2):
+            self.loud += n
+            if self.loud >= 0.035 or self.open_for > 0: self.open_for = self.HANG_S + self.LATE_S     # a single click is not speech
+        else:
+            self.loud, self.open_for = 0.0, self.open_for - n
+            self.noise = self.noise * 0.98 + min(rms, 500) * 0.02
+        # even with the gate open, a background-only frame goes as silence: murmur just before a word was heard as an extra "haan"
+        self.line.append((pcm if rms > max(170, self.noise * 1.6) else bytes(len(pcm)), w)); self.held += n
+        out = []
+        while self.line and self.held - len(self.line[0][0]) / 2 / C.IN_RATE >= self.LATE_S - 1e-6:
+            b, bw = self.line.pop(0)
+            self.held -= len(b) / 2 / C.IN_RATE
+            out.append((b if self.open_for > 0 else bytes(len(b)), bw))
+        return out
 
 
 class PlivoSTT:
@@ -124,13 +153,14 @@ class PlivoSTT:
         self.secs += n
 
     async def _send(self, ws):
-        ear = Pause()
+        ear, gate = Pause(), Gate()
         while True:
             pcm, w = await self._next()
             if pcm is None:
                 await ws.send_str('{"type":"CloseStream"}'); return
-            self._track(pcm, w)
-            await ws.send_bytes(pcm)
+            for b, bw in gate(pcm, w):
+                self._track(b, bw)
+                await ws.send_bytes(b)
             e = ear.hear(pcm, self.secs)
             if e == "start": await self.on("SpeechStarted", {})
             elif e == "stop":
@@ -243,17 +273,17 @@ class Voice:
         self.dir = C.ROOT / "cache"
         self.dir.mkdir(exist_ok=True)
 
-    def _key(self, text: str) -> str:
-        return hashlib.sha1((f"{C.VOICE}|{C.PACE}|koyal-v1|{text}" if C.SPEECH == "plivo" else f"mac|{text}").encode()).hexdigest()
+    def _key(self, text: str, pace: str = "") -> str:
+        return hashlib.sha1((f"{C.VOICE}|{C.PACES[pace]}|koyal-v2|{indian(text)}" if C.SPEECH == "plivo" else f"mac|{text}").encode()).hexdigest()
 
-    def cached(self, text: str) -> bytes | None:
-        k = self._key(text)
+    def cached(self, text: str, pace: str = "") -> bytes | None:
+        k = self._key(text, pace)
         if k not in self.mem:
             p = self.dir / f"{k}.pcm"
             if p.exists(): self.mem[k] = tail(p.read_bytes())
         return self.mem.get(k)
 
-    async def stream(self, text: str):
+    async def stream(self, text: str, pace: str = ""):
         """Yield PCM chunks as Koyal makes them. Retries only while nothing has been spoken yet."""
         if C.SPEECH != "plivo":
             yield trim(await mac_voice(text))
@@ -262,7 +292,7 @@ class Voice:
             got, head = False, b""
             try:
                 async with self.http.post(f"{C.PLIVO_HTTP}/{C.PLIVO_ID}/TTS/", headers=auth(), json={
-                    "voice_id": C.VOICES[C.VOICE], "text": text, "language": "hi", "pace": C.PACE,
+                    "voice_id": C.VOICES[C.VOICE], "text": indian(text), "language": "hi", "pace": C.PACES[pace],
                     "output_format": {"container": "raw", "encoding": "pcm_s16le", "sample_rate": C.OUT_RATE}}) as r:
                     if r.status != 200:
                         body = (await r.text())[:200]
@@ -285,26 +315,27 @@ class Voice:
             except (aiohttp.ClientError, asyncio.TimeoutError):
                 if got or attempt == 2: raise
 
-    async def make(self, text: str) -> bytes:
-        b = self.cached(text)
+    async def make(self, text: str, pace: str = "") -> bytes:
+        b = self.cached(text, pace)
         if b is None:
-            b = b"".join([c async for c in self.stream(text)])
-            k = self._key(text)
+            b = b"".join([c async for c in self.stream(text, pace)])
+            k = self._key(text, pace)
             (self.dir / f"{k}.pcm").write_bytes(b)
             self.mem[k] = b = tail(b)
         return b
 
-    async def prewarm(self, sirs=("sir", "ma'am"), progress=lambda d, n: None, en=False):
-        texts = [render(i, s, en)[0] for s in sirs for i in (STATIC_EN if en else STATIC)] + (DIGITS_EN if en else DIGITS)
-        texts = list(dict.fromkeys(texts))
-        texts = [t for t in texts if self.cached(t) is None]
+    async def prewarm(self, sirs=("sir", "ma'am"), progress=lambda d, n: None, lang="", pace=""):
+        """Record every fixed line once. lang: '' (the client's Hinglish), 'en' or 'hi' (plain Hindi)."""
+        ids = {"": STATIC, "en": STATIC_EN, "hi": STATIC_HI}[lang]
+        texts = [render(i, s, lang == "en", lang == "hi")[0] for s in sirs for i in ids] + (DIGITS_EN if lang == "en" else DIGITS)
+        texts = [t for t in dict.fromkeys(texts) if self.cached(t, pace) is None]
         sem, done = asyncio.Semaphore(4), 0
 
         async def one(t):
             nonlocal done
             async with sem:
                 for n in range(5):
-                    try: await self.make(t); break
+                    try: await self.make(t, pace); break
                     except RuntimeError as e:
                         if n == 4 or not any(c in str(e) for c in ("429", "503", "500")): raise
                         await asyncio.sleep(4 * (n + 1))

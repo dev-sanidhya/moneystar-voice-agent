@@ -28,8 +28,9 @@ async def start(app):
             st["ready"], st["note"] = True, "Ready"
             log.info("ready: http://localhost:%s  speech=%s  llm=%s", C.PORT, C.SPEECH, [m["name"] for m in st["brain"].llms] or "none (rules only)")
             if C.EARLY_THINK: await st["brain"].warm()    # skipped on free keys: every request counts
-            await st["voice"].prewarm(("ma'am",))
-            await st["voice"].prewarm(en=True)
+            for kw in (dict(sirs=("ma'am",)), dict(lang="hi"), dict(lang="en"), dict(pace="fast"), dict(lang="hi", pace="fast"), dict(lang="en", pace="fast")):
+                await st["voice"].prewarm(**kw)
+            log.info("every line is recorded")
         except Exception as e:
             log.error("voice setup failed: %s", e)
             if not st["ready"]: st["note"] = "The voice service refused the request. Check the Plivo keys and balance."  if C.SPEECH == "plivo" else "The test voice failed to start."
