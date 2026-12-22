@@ -14,9 +14,21 @@ Guardrail ideas carried over from ria-voice-agent (do-not-call final, hesitation
 - Cost per call is only in calls/*.json, never on the demo screen.
 - Separate folder and repo, not part of the Agency repo.
 
-## State (22 Dec 2026, night)
+## Changes after a real person tried it (22 Dec, close to midnight)
+Reported: loop on "dus lakh", lost context, thrown by "salary slip kyun bhejun", stuck in English, didn't know the product, foreign accent in English.
+- Product knowledge in one file (agent/knowledge.py, 27 topics). Figures from Bajaj's public pages or placeholders; MoneyStar must confirm (table in SCRIPT_CHANGES.md).
+- Figures only ever come from approved lines. The model's own words (guarded) are used for open chat and when the same objection comes back.
+- Model sees the last 12 turns. No question more than twice. One check for "a month or a year".
+- Language switches both ways, and plain Hindi lines exist. Pace: fast 1.2, slow 0.92.
+- Neha (Koyal Ritika) replaces Sumit; VOICE=Meera is the other choice.
+- English words go to the voice in Devanagari (agent/accent.py) because the Hindi voices reject en-IN and read Latin spelling with a foreign accent.
+- Tests: 366 offline. Spoken calls with office sound leaking in: friend, curious and english pass, typical reply 0.8 s, longest 2.2 s with free LLM quota used up.
+- Office sound plays in the browser. Mayna turned even faint murmur into words, so agent/speech.py Gate only passes audio at speaking level. This also helps in a noisy demo room.
+- The friend's call itself was not in calls/, so the failures were rebuilt from the description (tests/test_live_call.py).
+
+## State (22 Dec 2026, evening, before those changes)
 - Hardened the way ria-voice-agent was: gap list from Ria's bugs, code-level fixes, a test per bug, improvising customers, spoken calls, load test.
-- 237 offline tests. 26 LLM-played customers: 22 passed on the last full run; the other 4 pass after fixes (not all 26 rerun on the final code).
+- 248 offline tests. 26 LLM-played customers: 22 passed on the last full run; the other 4 pass after fixes (not all 26 rerun on the final code).
 - Load: 30 calls at once with fake services, all finished, no stalls.
 - Plivo connected (22 Dec, 21:45). Koyal first sound 0.07 to 0.17 s; Mayna final text about 0.2 s after speech; 8 of 8 test replies right; 97% of script words survive a Koyal to Mayna round trip.
 - Spoken calls on Plivo: typical reply 0.56 to 0.75 s with no LLM available (Groq and Gemini free quotas used up). Not yet timed with an LLM on the Plivo stack.
@@ -38,6 +50,6 @@ Guardrail ideas carried over from ria-voice-agent (do-not-call final, hesitation
 ## Next
 1. Sanidhya runs scripts/setup_keys.py (Plivo, and OpenAI if bought), restarts, waits for "Ready to call".
 2. check_hearing, check_accuracy openai, personas, simulate, simulate phone. Then a real microphone call and listen to every line.
-3. MoneyStar approves SCRIPT_CHANGES.md, including the English lines, and confirms it may use Bajaj's name.
+3. MoneyStar confirms the product answers and approves SCRIPT_CHANGES.md, including the English lines, and confirms it may use Bajaj's name.
 4. Pilot: ConVox SIP bridge, RM transfer, real WhatsApp sending, server in AWS Mumbai, Plivo auto-recharge and low-balance alert, shared do-not-call list with ConVox, monitoring.
 - Private repo: github.com/dev-sanidhya/moneystar-voice-agent (main), pushed as dev-sanidhya.
