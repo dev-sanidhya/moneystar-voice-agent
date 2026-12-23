@@ -285,8 +285,10 @@ def test_customer_putting_the_phone_down():
     d = Dialogue(); d.open(); go(d, Y); assert hear(d, NLU("no"), "abhi kuch nahi ho sakta, phone rakh raha hoon").end == "ended_by_customer"
 
 
-async def test_plivo_is_asked_for_the_final_text_as_soon_as_they_pause(rig):
+async def test_plivo_is_asked_for_the_final_text_as_soon_as_they_pause(rig, monkeypatch):
     import array, math
+    from agent import ear
+    monkeypatch.setattr(ear.Speech, "__call__", lambda self, a: 1.0 if abs(a).max() > 1000 else 0.0)      # a tone stands in for a voice
     f, c = rig; await c.finish_playing()
     tone = array.array("h", [int(5000 * math.sin(i / 6)) for i in range(320)]).tobytes()
     for _ in range(25): await c.ws.send_bytes(tone); await asyncio.sleep(0.02)
@@ -413,3 +415,22 @@ def test_relaxed_script_keeps_every_fact():
     plan, old = R["pitch1"][0] + R["pitch2"][0], L["pitch1"][0] + L["pitch2"][0]
     assert all(f in plan for f in ("नौ point नौ नौ", "साढ़े बारह", "तीन साल", "नौ साल")) and "CIBIL" in plan and "CIBIL" in old
 
+
+@pytest.mark.parametrize("said,when", [("कल शाम साढ़े 4 बजे।", "कल शाम साढ़े 4 बजे"), ("हाँ कल सुबह ग्यारह बजे", "कल सुबह ग्यारह बजे"), ("tomorrow 5 pm", "tomorrow 5 pm"), ("शाम को", "शाम"), ("साढ़े चार", "साढ़े चार बजे")])
+def test_a_clear_time_needs_no_model(said, when):
+    from agent.nlu import rules
+    assert rules(said, "callback").slots["when"] == when
+
+
+@pytest.mark.parametrize("said", ["कल का तो पता नहीं", "एक", "नहीं", "कल मत करना", "पहले rate बताओ", "दो loan हैं"])
+def test_not_every_number_is_a_time(said):
+    from agent.nlu import rules
+    r = rules(said, "callback"); assert r is None or "when" not in r.slots
+
+
+def test_the_day_is_remembered_until_the_hour_comes():
+    """23 Dec: "कल बात कर सकते हैं?", then "साढ़े 4", and she asked for the time a third time."""
+    from agent.dialogue import Dialogue
+    d = Dialogue(); d.open(); d.day = "कल"; d.stage = "callback"
+    from agent.nlu import rules
+    t = d.handle(rules("साढ़े 4।", "callback"), "साढ़े 4।"); assert t.lines[0][0] == "callback_ok" and t.lines[0][1]["when"] == "कल साढ़े 4 बजे"

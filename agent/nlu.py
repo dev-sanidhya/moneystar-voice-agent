@@ -164,6 +164,7 @@ def rules(text: str, stage: str) -> NLU | None:
         return NLU("info")                                   # "mahine ka"
     if R_OTHERS.search(N.norm(text)): return None             # about their wife, brother, friend: a keyword would mislead
     if R_AUDIO.search(N.norm(text)): return NLU("repeat")     # "volume kam ho gaya": say it again
+    if stage == "callback" and (c := clock(text)): return NLU("info", slots={"when": c})
     quick = instant(text, stage, w)
     if quick: return quick
     if len(w) > 7:
@@ -297,6 +298,23 @@ def when(text: str) -> str | None:
     if m: return m.group(0)
     m = re.search(r"(\d+|एक|दो|आधे|ek|do)\s*(घंटे|मिनट|hour|minute|ghante)s?", text, re.I)
     return m.group(0) if m else None
+
+
+_CLOCK = set("""कल परसों आज सुबह शाम दोपहर रात सोमवार मंगलवार बुधवार गुरुवार शुक्रवार शनिवार रविवार बजे साढ़े साढे सवा पौने एक दो तीन चार पाँच पांच छह छः सात आठ नौ दस ग्यारह बारह डेढ़ ढाई
+kal aaj parso subah shaam sham dopahar raat baje saadhe sadhe sawa paune ek do teen char paanch chhe saat aath nau das gyarah barah tomorrow today morning evening afternoon noon
+am pm monday tuesday wednesday thursday friday saturday sunday at o'clock""".split())
+_AROUND = set("के करीब लगभग तक को में ही ठीक है हाँ हां जी सर ना तो फिर ke kareeb tak ko mein theek hai haan ji sir okay ok around about by please call करना कर दीजिए लेना करो kar dijiye karna".split())
+R_DAY = re.compile(r"आज|कल|परसों|(सोम|मंगल|बुध|गुरु|शुक्र|शनि|रवि)वार|\b(aaj|kal|parso|today|tomorrow|(mon|tues|wednes|thurs|fri|satur|sun)day)\b", re.I)
+
+
+def clock(text: str) -> str | None:
+    """Nothing but a time: "कल शाम साढ़े 4 बजे", "साढ़े चार". The model used to lose it, and she asked again."""
+    w = re.sub(r"[।,.?!\"“”]", " ", text).split(); keep = [x for x in w if x.lower() in _CLOCK or re.fullmatch(r"\d{1,2}(:\d\d)?(am|pm)?", x, re.I)]
+    if not keep or len(keep) > 7 or any(x not in keep and x.lower() not in _AROUND for x in w): return None
+    hour = any(x[0].isdigit() for x in keep) or any(x in ("साढ़े", "साढे", "सवा", "पौने", "डेढ़", "ढाई", "saadhe", "sadhe", "sawa", "paune") for x in keep)
+    if not hour and not any(R_DAY.search(x) for x in keep) and not re.search(r"बजे|baje|सुबह|शाम|दोपहर|subah|shaa?m|dopahar|morning|evening|afternoon|noon", " ".join(keep), re.I): return None      # "एक", "दो" alone
+    if hour and not re.search(r"बजे|baje|[ap]m|o'clock|:", " ".join(keep), re.I): keep.append("बजे")
+    return " ".join(keep)
 
 
 def gender(text: str) -> str | None:

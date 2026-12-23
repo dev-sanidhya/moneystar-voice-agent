@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from . import config as C, knowledge as KB, numbers as N
-from .nlu import NLU, R_MAYBE, R_NOTINT, when as time_in, R_ANYLANG, R_ABUSE, R_BOT, R_DISTRESS, R_NOSEND, R_YAHI, YES_CORE, hindi_time, language, says_send, toks, unsure, HINDI_WORD, _FQ
+from .nlu import NLU, R_MAYBE, R_NOTINT, when as time_in, R_ANYLANG, R_ABUSE, R_BOT, R_DISTRESS, R_NOSEND, R_YAHI, YES_CORE, hindi_time, language, says_send, toks, unsure, HINDI_WORD, _FQ, R_DAY
 from .script import DIGITS, DIGITS_EN, render
 
 
@@ -52,6 +52,7 @@ class Dialogue:
         self.lead: dict = {}
         self.misses = 0
         self.asked: dict[str, int] = {}
+        self.day = ""                         # the day they named for a callback: "कल" now, "साढ़े चार" a moment later
         self.human = False
         self.wa_stage = None
         self.alt = ""
@@ -180,6 +181,8 @@ class Dialogue:
         if s.get("gender"): self.sir = "ma'am" if s["gender"] == "female" else "sir"
 
     def _callback(self, when: str | None, text: str = "") -> Turn:
+        if m := R_DAY.search(text): self.day = m.group(0)
+        if when and self.day and not R_DAY.search(when) and re.search(r"\d|बजे|baje|सुबह|शाम|subah|shaam|morning|evening", when, re.I): when = f"{self.day} {when}"
         if re.search(r"(कल|kal|आज|aaj|शाम|shaam|सुबह|subah|tomorrow) (भी |bhi )?(नहीं|nahi|मत|mat\b)", text, re.I) and not re.search(r"\d", text):
             return self._t("not_interested", end="not_interested")       # "abhi nahi, kal bhi nahi": let them go
         if when and (len(when.split()) > 6 or R_MAYBE.search(text)):    # "kal ka toh pata nahi..." is not a time
