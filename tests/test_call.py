@@ -20,6 +20,17 @@ class Fake:
         if self.tts_fail and "live-fail" in d["text"]: return web.json_response({"error": "x"}, status=500)
         n = int(C.OUT_RATE * len(d["text"]) * self.tts_ms / 1000 / 10)
         return web.Response(body=array.array("h", [int(6000 * math.sin(i / 9)) for i in range(n)]).tobytes())
+    async def tts_ws(self, req):
+        """Koyal's live connection: sound in pieces, with the time of every character. Several replies, one after another"""
+        ws = web.WebSocketResponse(); await ws.prepare(req)
+        async for m in ws:
+            d = json.loads(m.data); text, cid = d["text"], d["context_id"]
+            if self.tts_fail and "live-fail" in text: await ws.send_json({"type": "error", "context_id": cid, "code": "x", "message": "x", "status_code": 500}); continue
+            each = self.tts_ms / 10; n = int(C.OUT_RATE * len(text) * each / 1000); pcm = array.array("h", [int(6000 * math.sin(i / 9)) for i in range(n)]).tobytes(); head = len(cid).to_bytes(2, "little") + cid.encode()
+            await ws.send_json({"type": "timestamps", "context_id": cid, "chars": list(text), "start_ms": [int(i * each) for i in range(len(text))], "duration_ms": [int(each)] * len(text)})
+            for i in range(0, len(pcm), 48000): await ws.send_bytes(head + pcm[i:i + 48000])
+            await ws.send_json({"type": "done", "context_id": cid, "characters": len(text)})
+        return ws
     async def chat(self, req):
         d = await req.json(); user = d["messages"][1]["content"]
         await asyncio.sleep(self.llm_delay)
@@ -54,9 +65,10 @@ class Client:
 @pytest_asyncio.fixture
 async def rig(monkeypatch, tmp_path):
     f = Fake(); app = web.Application()
-    app.router.add_get("/A/STT/Realtime/", f.stt_ws); app.router.add_post("/A/TTS/", f.tts); app.router.add_post("/chat", f.chat)
+    app.router.add_get("/A/STT/Realtime/", f.stt_ws); app.router.add_get("/A/TTS/Realtime/", f.tts_ws); app.router.add_post("/A/TTS/", f.tts); app.router.add_post("/chat", f.chat)
     plivo = TestServer(app); await plivo.start_server()
-    monkeypatch.setattr(C, "REPLY_GAP_S", (0, 0)); monkeypatch.setattr(C, "SPEECH", "plivo"); monkeypatch.setattr(C, "LLM_SPEAKS", False); monkeypatch.setattr(C, "RECORD_LINES", True); monkeypatch.setattr(C, "PLIVO_ID", "A"); monkeypatch.setattr(C, "PLIVO_TOKEN", "t")
+    monkeypatch.setattr(C, "REPLY_GAP_S", (0, 0)); monkeypatch.setattr(C, "SPEECH", "plivo"); monkeypatch.setattr(C, "SHAPE", False);      # the sound itself is tested in test_live_call.py
+    monkeypatch.setattr(C, "LLM_SPEAKS", False); monkeypatch.setattr(C, "RECORD_LINES", True); monkeypatch.setattr(C, "PLIVO_ID", "A"); monkeypatch.setattr(C, "PLIVO_TOKEN", "t")
     monkeypatch.setattr(C, "PLIVO_WS", str(plivo.make_url("")).rstrip("/")); monkeypatch.setattr(C, "PLIVO_HTTP", str(plivo.make_url("")).rstrip("/"))
     monkeypatch.setattr(C, "LLMS", [dict(name="a", key="k", url=str(plivo.make_url("/chat")), model="m", extra={}), dict(name="b", key="k", url=str(plivo.make_url("/chat")), model="m", extra={})])
     monkeypatch.setattr(C, "ROOT", tmp_path); (tmp_path / "web").mkdir()

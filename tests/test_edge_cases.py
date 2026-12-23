@@ -1,5 +1,5 @@
 """Production edge cases, carried over from the ria-voice-agent hardening pass. Every bug found gets a test here."""
-import asyncio, json, time
+import asyncio, json, re, time
 import pytest
 from agent import config as C, store
 from agent.dialogue import Dialogue
@@ -397,3 +397,19 @@ def test_secrets_read_out_in_words_are_hidden(t):
 def test_ordinary_numbers_are_not_hidden(t):
     from agent.numbers import redact
     assert redact(t) == t
+
+
+def test_relaxed_script_keeps_every_fact():
+    """The test wording may sound different, but may not change a rate, a limit, a placeholder or a safety line."""
+    from agent.script import L
+    from agent.script_relaxed import R
+    from agent import writer as W
+    figures = ["नौ point नौ नौ", "साढ़े बारह", "पचहत्तर हज़ार", "तीन साल", "नौ साल"]
+    for k, (said, shown) in R.items():
+        assert k in L and k not in W.KEEP and not [m[0] for m in W.FORBID.finditer(said.replace("{sir}", "sir").replace("{when}", "")) if "भेज" not in m[0]], k      # the script may offer to send, the model may not
+        assert set(re.findall(r"{(\w+)}", said)) - {"sir"} == set(re.findall(r"{(\w+)}", L[k][0])) - {"sir"} and "\u2014" not in said + shown, k
+        assert not re.search(r"कम हो जाए|कम होगी|guarantee|पक्का", said), k
+        for f in figures[:3]: assert k in ("pitch1", "pitch2") or (f in said) == (f in L[k][0]), (k, f)
+    plan, old = R["pitch1"][0] + R["pitch2"][0], L["pitch1"][0] + L["pitch2"][0]
+    assert all(f in plan for f in ("नौ point नौ नौ", "साढ़े बारह", "तीन साल", "नौ साल")) and "CIBIL" in plan and "CIBIL" in old
+

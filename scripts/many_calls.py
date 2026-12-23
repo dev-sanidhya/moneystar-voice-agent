@@ -18,7 +18,7 @@ async def main():
     base = Fake(); base.llm_delay = 0.4; base.tts_ms = 10
     base.llm = {"TCS": {"intent": "info", "company": "TCS"}, "HDFC": {"intent": "info", "has_loan": True, "lenders": "HDFC", "emi": 20000}, "CIBIL": {"intent": "question", "q": "cibil"}}
     app = web.Application()
-    app.router.add_get("/A/STT/Realtime/", stt); app.router.add_post("/A/TTS/", base.tts); app.router.add_post("/chat", base.chat)
+    app.router.add_get("/A/STT/Realtime/", stt); app.router.add_get("/A/TTS/Realtime/", base.tts_ws); app.router.add_post("/A/TTS/", base.tts); app.router.add_post("/chat", base.chat)
     p = TestServer(app); await p.start_server(); u = str(p.make_url("")).rstrip("/")
     C.SPEECH, C.PLIVO_ID, C.PLIVO_TOKEN, C.PLIVO_WS, C.PLIVO_HTTP, C.MAX_CALLS = "plivo", "A", "t", u.replace("http", "ws", 1), u, N + 1
     C.LLMS = [dict(name="a", key="k", url=u + "/chat", model="m", extra={})]

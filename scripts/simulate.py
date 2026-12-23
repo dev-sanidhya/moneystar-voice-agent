@@ -27,6 +27,7 @@ CALLS = {
  "friend": (M, ["हाँ बोलिए", "@4 जल्दी बताओ यार, short में", "salaried हूँ", "दस लाख", "महीने का", "salary क्यों पूछ रहे हो इतना", "Infosys", "हाँ, HDFC का loan है, बाईस हज़ार EMI", "मैं आपको अपनी salary slip क्यों भेजूँ?", "Can you speak in English?", "नहीं नहीं, हिंदी में बात करो", "ठीक है, भेज दो"], "qualified"),
  "curious": (F, ["हाँ जी बोलिए", "@3 इसमें क्या क्या मिलता है?", "credit card का बकाया भी transfer हो जाएगा क्या?", "दस लाख पर EMI कितनी बनेगी?", "कोई hidden charges हैं क्या?", "salaried हूँ, नब्बे हज़ार", "Wipro में हूँ", "नहीं, कोई loan नहीं है", "तीन साल के बाद क्या होगा?", "हाँ, भेज दीजिए"], "qualified"),
  "sample": (M, ["जी बोलिए short में बताइए", "salaried हूँ नब्बे हज़ार salary है", "Infosys में हूँ", "हाँ HDFC का loan है बाईस हज़ार EMI जाती है", "Personal loan और OD में क्या फर्क है?", "और salary slip क्यों भेजूँ?", "ठीक है भेज दीजिए"], "qualified"),
+ "steady": (M, ["हाँ, पर इससे मुझे फ़ायदा क्या होगा?", "अभी meeting में हूँ, कल बात करते हैं", "कल शाम साढ़े चार बजे"], "callback"),      # fresh replies right after the opening: does she still sound the same?
  "silent": (M, [], "no_response"),
 }
 
