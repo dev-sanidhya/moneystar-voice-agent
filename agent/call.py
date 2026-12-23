@@ -6,7 +6,7 @@ from datetime import datetime
 from . import config as C, numbers as N
 from .dialogue import AGAIN, RE_ASK, Dialogue, Turn
 from . import writer as W
-from .nlu import Brain, NLU, STOPWORDS, is_backchannel, rules, toks
+from .nlu import Brain, NLU, STOPWORDS, is_backchannel, rules, toks, fallback
 from . import store
 from .script import DIGITS, DIGITS_EN, render
 from .accent import indian
@@ -23,6 +23,9 @@ class Call:
         self.id = datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
         self.dlg = Dialogue(title, phone)
         self.stt = STT(http, self.on_stt, self.log)
+        self.stt.playing = lambda: self.speaking
+        self.marks: list[int] = []           # where each recorded line starts in the audio
+        self.cut: list | None = None         # the lines she never got to say when something cut her off
         self.t0 = time.perf_counter()
         self.events: list[dict] = []
         self.turns: list[dict] = []
@@ -93,6 +96,7 @@ class Call:
             if turn.end: self.finish(turn.end)
             return
         self.seq += 1
+        self.marks, self.cut = [], None
         self.speaking, self.sent_bytes, self.play_start = True, 0, 0.0
         self.end_after = bool(turn.end)
         if turn.end: self.outcome = turn.end
@@ -132,7 +136,7 @@ class Call:
                 asked = asked or is_q
                 if is_q: self.dlg.asking = opt["asks_ok"]
                 yield tts, show
-            if opt.get("ask") and not asked and not say.again and any(len(x.split()) > 5 for x in shown):
+            if opt.get("ask") and not asked and not say.again and sum(len(x.split()) for x in shown) > 5:
                 self.dlg.asking = True
                 yield self.dlg.text((opt["ask"], {}))
         try:
@@ -144,7 +148,7 @@ class Call:
                 self.dlg.last = [("free", {"tts": self.now_text, "show": " ".join(shown)})]
                 await self.send(t="agent" if len(shown) == 1 else "agent_more", seq=seq, text=show)
                 await self._speak(seq, [tts], speech_end if len(shown) == 1 else None, rec, [("free", {})], done=False)
-            if not any(len(x.split()) > 5 for x in shown):        # nothing but "achha sir" survived the checks: the approved lines
+            if sum(len(x.split()) for x in shown) <= 5:            # nothing but "achha sir" survived the checks: the approved lines
                 self.dlg.asking = True
                 pairs = [self.dlg.text(l) for l in opt["backup"]]
                 self.now_text = self.heard[id(rec)] = " ".join(p[0] for p in pairs)
@@ -176,6 +180,7 @@ class Call:
         gap = b"\0\0" * int(C.OUT_RATE * 0.12)
         try:
             for i, text in enumerate(texts):
+                if done: self.marks.append(self.sent_bytes)
                 b = self.voice.cached(text, self.pace)
                 if b:
                     await out(b)
@@ -227,7 +232,15 @@ class Call:
         left = self.remaining()
         if self.turns and self.turns[-1]["who"] == "agent":
             total = self.sent_bytes / 2 / C.OUT_RATE or 1
-            self.turns[-1]["interrupted_at"] = f"{max(0, min(100, round(100 * (1 - left / total))))}%"
+            t, part = self.turns[-1], max(0.0, min(1.0, 1 - left / total))
+            t["interrupted_at"] = f"{round(100 * part)}%"
+            if part < 0.9 and id(t) in self.heard: self.heard[id(t)] = f"[cut off: they heard only the first {round(100 * part)}% of this] " + self.heard[id(t)]
+            ids = t.get("lines", [])
+            if ids and ids != ["live"] and self.marks and len(self.dlg.last) == len(ids):
+                at = (total - left) * 2 * C.OUT_RATE
+                i = max(k for k, m in enumerate(self.marks) if m <= at)
+                self.cut = list(self.dlg.last[i:])
+                self.used.subtract(ids[i + 1:])               # never reached: still fresh
         self.log("interrupted", why)
         await self.stop_speaking()
 
@@ -261,12 +274,10 @@ class Call:
             return
         if kind == "SpeechStarted":
             self.user_talking, self.last_activity = True, now
-            if self.speaking: await self.send(t="duck", on=True)
-            return
+            return                                             # her volume stays steady: any noise used to turn her down, which sounded like a bad line
         if kind == "SpeechStopped":
             self.user_talking, self.last_activity = False, now
-            if self.speaking: await self.send(t="duck", on=False)
-            elif C.LLM_SPEAKS and self.interim and not self.dlg.ended:      # they paused: start on the words so far. If the final text matches, that work is already done
+            if not self.speaking and C.LLM_SPEAKS and self.interim and not self.dlg.ended:      # they paused: start on the words so far. If the final text matches, that work is already done
                 self.think((self.pending + " " + self.interim).strip())
             return
         if kind == "UtteranceEnd":
@@ -284,11 +295,11 @@ class Call:
                 if final: self.log("echo_ignored", text[:80])
                 return
             w = toks(text)
-            strong = any(x in STOPWORDS for x in w) or len(w) >= 2
+            strong = any(x in STOPWORDS for x in w) or len(w) >= 3
             if is_backchannel(text) and not (final and self.remaining() < 1.5):
                 if final: self.log("backchannel", text)
                 return
-            if strong or final: await self._barge(text)
+            if strong or final and len(w) >= 2: await self._barge(text)
             else: return
         elif self.speaking and not self.play_start:
             await self._barge(text)
@@ -353,6 +364,8 @@ class Call:
     def _prepare(self, text: str):
         """What the plain rules make of it, tried on a copy. Safety lines and goodbyes stay as approved; the rest goes to the model with a draft."""
         d, r = copy.deepcopy(self.dlg), rules(text, self.dlg.stage)
+        if self.cut and r is None and len(toks(text)) <= 3 and fallback(text, self.dlg.stage).intent == "unclear": r = NLU("unclear")      # a scrap of noise cut her off
+        if r and (r.intent == "repeat" or r.intent == "unclear" and self.cut): return r, None
         draft = ""
         if r:
             t = d.handle(copy.deepcopy(r), text)
@@ -370,7 +383,7 @@ class Call:
             u.say.close(); return self._unrepeat(turn)
         if turn.end or not turn.lines or any(l[0] in W.KEEP for l in turn.lines) or st == "closing":
             u.say.close(); return self._unrepeat(turn)
-        if not C.LLM_ALWAYS and u.q is None and u.intent in ("yes", "no", "info", "busy", "human") and self.fresh(turn):
+        if not C.LLM_ALWAYS and u.q is None and u.intent in ("yes", "no", "info", "busy", "human", "unclear") and self.fresh(turn):
             u.say.close(); return turn                         # they just answered: carry on with the script
         if st == "opening" and u.asks in ("employment", "salary"):      # she has already explained the plan, for example while switching language
             self.dlg.stage = st = "employment"
@@ -438,7 +451,11 @@ class Call:
         self.turns.append({"who": "customer", "text": N.redact(text), "intent": u.intent, "q": u.q, "slots": u.slots, "by": u.src, "think_ms": u.ms,
                            "t": round(time.perf_counter() - self.t0, 2)})
         await self.send(t="heard", text=N.redact(text), final=True)
+        cut, stage = self.cut, self.dlg.stage
         turn = self._own_words(self.dlg.handle(u, text), u)
+        if u.intent == "unclear" and cut and not turn.end and self.dlg.stage == stage:      # carry on from the line that was cut, as a person would
+            turn = Turn([("open_short", {})] if stage == "opening" else cut, None, turn.actions)
+            self.log("resumed", [l[0] for l in turn.lines])
         self.patience = C.HOLD_SILENCE_S if u.intent == "hold" else C.SILENCE_S
         if turn.actions: self.undo = None
         await self.say(turn, self.speech_end, {"by": u.src})
@@ -512,7 +529,8 @@ class Call:
         spoken = sum(len(t["text"]) for t in self.turns if t["who"] == "agent")
         mask = lambda n: "..." + n[-4:] if n[-4:].isdigit() else n
         lead = {k: (mask(v) if k == "whatsapp" else N.redact(v) if isinstance(v, str) else v) for k, v in self.dlg.lead.items()}
-        out = {"id": self.id, "outcome": self.outcome, "seconds": round(time.perf_counter() - self.t0, 1), "lead": lead, "actions": [{**a, "to": mask(a["to"])} if "to" in a else a for a in self.dlg.actions],
+        gate = getattr(self.stt, "gate", None)
+        out = {"id": self.id, "mic": gate.levels() if gate else None, "outcome": self.outcome, "seconds": round(time.perf_counter() - self.t0, 1), "lead": lead, "actions": [{**a, "to": mask(a["to"])} if "to" in a else a for a in self.dlg.actions],
                "latency_ms": {"p50": lat[len(lat) // 2], "max": lat[-1], "all": self.latency} if lat else None,
                "usage": {"stt_seconds": round(self.stt.billed, 1), "stt_inr": round(self.stt.billed / 3600 * 9, 3),
                          "tts_chars_if_not_cached": spoken, "tts_inr_if_not_cached": round(spoken / 1000 * 0.65, 3), "llm_calls": self.llm_calls, "tts_live_chars": self.live_chars, "llm_tokens": {k: sum(e["data"][k] for e in self.events if e["kind"] == "tokens") for k in ("in", "cached", "out")}},
