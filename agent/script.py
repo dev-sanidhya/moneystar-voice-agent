@@ -9,8 +9,8 @@ L: dict[str, tuple[str, str]] = {
  "open_morning": ("Hello {sir}, good morning!", "Hello {sir}, good morning!"),
  "open_afternoon": ("Hello {sir}, good afternoon!", "Hello {sir}, good afternoon!"),
  "open_evening": ("Hello {sir}, good evening!", "Hello {sir}, good evening!"),
- "open": ("मैं नेहा, MoneyStar से, Bajaj Finserv के multiple bank department के behalf पर बात कर रही हूँ। Actually मैंने आपके running loans को consolidate करके आपकी monthly EMI कम करने के एक special overdraft plan के लिए call किया है। क्या आपके पास सिर्फ एक minute है इसके बारे में सुनने के लिए?",
-          "Main Neha, MoneyStar se, Bajaj Finserv ke Multiple Bank Department ke behalf par baat kar rahi hoon. Actually maine aapke running loans ko consolidate karke aapki monthly EMI kam karne ke ek special Overdraft plan ke liye call kiya hai. Kya aapke paas sirf 1 minute hai iske baare mein sunne ke liye?"),
+ "open": ("मैं नेहा बोल रही हूँ, MoneyStar से, Bajaj Finserv के multiple bank department के behalf पर। Actually मैंने आपके running loans को consolidate करके आपकी monthly EMI कम करने के एक special overdraft plan के लिए call किया है। क्या आपके पास सिर्फ एक minute है इसके बारे में सुनने के लिए?",
+          "Main Neha bol rahi hoon, MoneyStar se, Bajaj Finserv ke Multiple Bank Department ke behalf par. Actually maine aapke running loans ko consolidate karke aapki monthly EMI kam karne ke ek special Overdraft plan ke liye call kiya hai. Kya aapke paas sirf 1 minute hai iske baare mein sunne ke liye?"),
  "open_short": ("{sir}, आपकी monthly EMI कम करने के एक plan के बारे में बताना था। क्या मैं एक minute ले सकती हूँ?",
                 "{sir}, aapki monthly EMI kam karne ke ek plan ke baare mein batana tha. Kya main ek minute le sakti hoon?"),
  "soft_ask": ("अगर अभी ठीक न लगे तो मैं call यहीं end कर देती हूँ। वरना, क्या मैं एक minute में plan बता दूँ?", "Agar abhi theek na lage toh main call yahin end kar deti hoon. Warna, kya main ek minute mein plan bata doon?"),
@@ -90,7 +90,7 @@ L: dict[str, tuple[str, str]] = {
  # ---- guardrails and edge cases
  "q_bot": ("जी {sir}, मैं MoneyStar का AI assistant हूँ। आप चाहें तो हमारे senior loan advisor से भी बात करवा सकती हूँ।",
            "Ji {sir}, main MoneyStar ka AI assistant hoon. Aap chahein toh hamare senior loan advisor se bhi baat karwa sakti hoon."),
- "q_who": ("{sir}, मैं नेहा, MoneyStar से बात कर रही हूँ, Bajaj Finserv के loan offers के लिए।", "{sir}, main Neha, MoneyStar se baat kar rahi hoon, Bajaj Finserv ke loan offers ke liye."),
+ "q_who": ("{sir}, मैं नेहा बोल रही हूँ, MoneyStar से, Bajaj Finserv के loan offers के लिए।", "{sir}, main Neha bol rahi hoon, MoneyStar se, Bajaj Finserv ke loan offers ke liye."),
  "q_fraud": ("आपका सवाल बिल्कुल सही है {sir}. मैं phone पर कोई OTP, PIN या card number नहीं माँगती, और अभी कोई payment भी नहीं लेनी है। आप पहले खुद verify कर लीजिए, moneystar dot in पर हमारी details हैं।",
              "Aapka sawal bilkul sahi hai {sir}. Main phone par koi OTP, PIN ya card number nahi maangti, aur abhi koi payment bhi nahi leni hai. Aap pehle khud verify kar leejiye, moneystar.in par hamari details hain."),
  "q_source": ("{sir}, call list system से आती है, मेरे पास इसकी exact detail नहीं है। आप चाहें तो मैं आपका number अभी list से हटवा दूँ।",
@@ -210,6 +210,11 @@ DIGITS_EN = "zero one two three four five six seven eight nine".split()
 
 from .script_en import D, E, O  # noqa: E402
 
+from . import config as _C
+if _C.SCRIPT == "relaxed":
+    from .script_relaxed import R
+    assert set(R) <= set(L)
+    L.update(R)
 STATIC = [k for k, (t, _) in L.items() if "{" not in t.replace("{sir}", "")]
 STATIC_EN = [k for k in STATIC if k in E]
 
