@@ -50,6 +50,8 @@ Fresh setup: `uv venv -p 3.13 .venv && uv pip install -p .venv/bin/python -r req
 |---|---|
 | LLM slow or down | Backup asked at 0.9 s, keyword rules at 3 s. A provider that fails 3 times rests for 30 s |
 | LLM quota used up | Rested for 20 s; clear answers from keyword rules go out by 1.6 s |
+| Her own voice comes back through the speakers | While she speaks, a sound must be 2.5 times louder than that echo, and last 0.12 s, to count as the customer. `mic` in the call log shows the levels |
+| Noise still cuts her off | She carries on from the line that was cut |
 | Murmur or office sound reaches the microphone | Anything below speaking level is sent to the recogniser as silence |
 | Speech recognition drops | Reconnects. If the final words never arrive, the partial ones are used after 2 s |
 | Plivo balance runs out mid-call | She says goodbye instead of going silent |
@@ -60,7 +62,7 @@ Fresh setup: `uv venv -p 3.13 .venv && uv pip install -p .venv/bin/python -r req
 
 ## Test
 
-    .venv/bin/python -m pytest -q -n 6           # 511 offline tests, about 20 s (20,000 random conversations included)
+    .venv/bin/python -m pytest -q -n 6           # 520 offline tests, about 20 s (20,000 random conversations included)
     .venv/bin/python -m scripts.personas         # 26 improvising customers played by an LLM; also takes A, B, C or names
     .venv/bin/python -m scripts.check_accuracy   # 50 customer replies; add `fresh` for 25 more, `rules` for no LLM
     .venv/bin/python -m scripts.check_hearing    # speech recognition accuracy and delay
