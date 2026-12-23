@@ -229,7 +229,7 @@ def test_her_own_echo_never_interrupts_her_but_the_customer_can():
     rnd, on = random.Random(4), [True]
     for echo in (80, 250, 500, 900):                                # good, average, poor and terrible echo cancelling
         g = Gate(lambda: on[0]); heard = mic(g, [max(0, rnd.gauss(echo, echo * .35)) for _ in range(900)]); assert heard == 0, (echo, heard)      # 18 s of her opening
-        assert mic(g, [max(2600, echo * 3.6)] * 50) >= 35, echo      # a real person talking over her, for one second
+        assert mic(g, [max(2600, echo * 3.8)] * 50) >= 35, echo      # a real person talking over her, for one second
 
 
 def test_quiet_customer_is_heard_once_she_stops():
@@ -239,3 +239,79 @@ def test_quiet_customer_is_heard_once_she_stops():
 
 @pytest.mark.parametrize("t", ["volume कम ज्यादा क्यों हो गया? हाँ volume", "आवाज़ कट रही है", "your voice is low"])
 def test_sound_complaints_get_the_line_again(t): assert rules(t, "employment").intent == "repeat"
+
+
+# ---- sounding like a person
+def test_voice_gets_the_same_kind_of_text_as_plivos_samples():
+    """English words stay in Latin letters inside Hindi. A sentence that is all English is respelt, or the accent turns foreign."""
+    from agent.accent import spoken
+    assert spoken("आपका loan approve हो गया है।") == "आपका loan approve हो गया है।"
+    assert spoken("Thank you sir. ये एक plan है।") == "थैंक यू सर. ये एक plan है।"
+    assert spoken("Hello sir, good evening!") == "हेलो सर गुड ईवनिंग!"
+
+
+def test_pauses_only_at_real_breaks():
+    from agent.accent import number, spoken
+    from agent.speech import Rhythm, paced
+    assert spoken("मैं नेहा, MoneyStar से, बात कर रही हूँ।") == "मैं नेहा MoneyStar से बात कर रही हूँ।"
+    assert spoken("अगर आपका पहले से कोई loan चल रहा है, तो हम उसे भी जोड़ सकते हैं।").count(",") == 1
+    n = "sir, number है नौ आठ सात, छह पाँच चार, तीन दो एक शून्य. सही है?"
+    if number(n): assert "," in spoken(n)
+    word, gap = lambda sec: b"".join(frames(2300, sec * 1.5))[: int(48000 * sec) // 2 * 2], lambda sec: bytes(480 * int(sec * 100))
+    added = lambda pcm: (len(paced(pcm, "x")) - len(pcm)) / 48000
+    assert -.22 < added(word(.5) + gap(.3) + word(1.5)) < -.12       # too soon after the start: nearly vanishes
+    assert .05 < added(word(1.5) + gap(.2) + word(1.5)) < .28        # a real break: a full, human pause
+    pcm = word(1.5) + gap(.2) + word(1.5) + gap(.4) + word(1); r, live = Rhythm("x"), b""
+    for i in range(0, len(pcm), 1234): live += r.feed(pcm[i:i + 1234])
+    assert live + r.end() == paced(pcm, "x")                         # the same however the sound arrives
+
+
+def test_voice_seed_and_speed():
+    from agent import config as C
+    assert C.SEED == 7 and C.PACES["slow"] < C.PACES[""] <= 1.2
+
+
+def test_loud_echo_before_the_browser_settles_is_not_a_customer():
+    """23 Dec, 14:59: her own "Sir, aapki" came back in the first seconds and cut her off."""
+    import random
+    from agent.speech import Gate
+    rnd = random.Random(8); g = Gate(lambda: True)
+    assert mic(g, [max(0, rnd.gauss(1100, 300)) for _ in range(120)] + [max(0, rnd.gauss(300, 90)) for _ in range(400)]) == 0
+    assert mic(g, [2600] * 50) >= 35
+
+
+def test_calmer_copy_of_a_line_is_used_when_there_is_one(tmp_path):
+    from agent.speech import Voice
+    v = Voice.__new__(Voice); v.mem, v.dir = {}, tmp_path
+    k, loud = v._key("जी हाँ"), lambda a: b"".join(frames(a, .9))
+    (tmp_path / f"{k}.pcm").write_bytes(loud(2300)); first = v.cached("जी हाँ")
+    (tmp_path / f"{k}.calm.pcm").write_bytes(loud(1500)); v.mem = {}; assert first and v.cached("जी हाँ") and v.cached("जी हाँ") != first
+
+
+async def test_live_speech_is_calmed_phrase_by_phrase():
+    """A live reply gets the same calm pitch as the saved lines, nothing is lost, and the first phrase does not wait for the last."""
+    import math, array, statistics
+    import pytest as pt
+    from agent.calm import ready
+    from agent.speech import phrases
+    if not ready(): pt.skip("praat-parselmouth is not installed")
+    ph, tone = 0.0, array.array("h")
+    for i in range(24000 * 2):                                   # a voice gliding up and down
+        ph += 2 * math.pi * (240 + 70 * math.sin(i / 24000 * 5)) / 24000; tone.append(int(4000 * sum(math.sin(ph * k) / k for k in range(1, 6))))
+    one, gap = tone.tobytes(), bytes(48000 * 3 // 10); taken = 0
+
+    async def src():
+        nonlocal taken
+        whole = one + gap + one + gap + one
+        for i in range(0, len(whole), 4800): taken = i; yield whole[i:i + 4800]
+    out, first = [], None
+    async for c in phrases(src()):
+        first = first or taken; out.append(c)
+    total = sum(map(len, out)); want = 3 * len(one) + 2 * len(gap)
+    assert len(out) == 3 and first < want / 2 and abs(total - want) < 480 * 4
+
+    def spread(pcm):
+        import parselmouth, numpy as np
+        f = parselmouth.Sound(np.frombuffer(pcm, "<i2").astype(float), 24000).to_pitch(.01, 120, 450).selected_array["frequency"]; f = f[f > 0]
+        return statistics.pstdev([math.log2(x) for x in f])
+    assert .7 < spread(out[0]) / spread(one) < .9

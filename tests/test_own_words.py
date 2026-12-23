@@ -43,12 +43,17 @@ def test_savings_are_possible_never_certain():
     assert fallback("मेरा CIBIL 600 है, मिलेगा?", "wa_b").q == "score" and settle(NLU("hold"), "सोचकर बताता हूँ", "wa_b").intent == "info"
 
 
-async def test_long_parts_go_faster(live):
-    from agent.server import S
-    f, c, t = live; call = next(iter(c.srv.app[S]["live"])); assert call.pace == "fast"          # the opening
-    t.table = {"बोलिए": {"intent": "yes", "asks": "employment", "say": "ठीक है sir। आप job करते हैं या अपना काम है?"}, "job": {"intent": "info", "employment": "salaried", "asks": "salary", "say": "अच्छा sir, और महीने की salary कितनी है?"}}
-    await f.said("हाँ बोलिए"); await c.wait(lambda m: "अपना काम" in m.get("text", "")); assert call.pace == "fast"; await asyncio.sleep(.1); await c.finish_playing()       # the pitch
-    await f.said("मैं तो job करता हूँ भाई"); await c.agent("महीने की salary"); assert call.pace == ""
+async def test_long_parts_go_faster(live, monkeypatch):
+    """Standing rule: anything over 25 words is spoken at 1.2."""
+    from agent import config as C
+    from agent.script import render
+    from agent.speech import Voice
+    assert C.PACES["fast"] == 1.2 and C.LONG_WORDS == 25
+    f, c, t = live; seen, real = {}, Voice.cached
+    monkeypatch.setattr(Voice, "cached", lambda self, text, pace="": seen.setdefault(text, pace) and None or real(self, text, pace))
+    await f.said("हाँ बोलिए"); await c.agent("Flexi"); await asyncio.sleep(.3)
+    long = {k: p for k, p in seen.items() if len(k.split()) > 25}; assert long and set(long.values()) == {"fast"}
+    assert all(p == "" for k, p in seen.items() if len(k.split()) <= 25)
 
 
 def test_model_gets_the_whole_conversation():
@@ -196,3 +201,28 @@ async def test_model_knows_what_was_not_heard(live):
     f, c, t = live; await f.said("हाँ बोलिए"); await c.agent("Flexi Overdraft"); await asyncio.sleep(1.1)
     t.table = {"भाई": {"intent": "question", "q": "other", "asks": "none", "say": "जी sir, आपकी बात बिल्कुल ठीक है और मैं समझ रही हूँ।"}}
     await f.said("रुको मेरे भाई ने भी लिया था वो परेशान है"); await c.wait(lambda m: "समझ रही" in m.get("text", "")); assert "they heard only the first" in t.seen[-1]
+
+
+async def test_the_call_that_failed_at_14_59(rig):
+    """"but aap" in the greeting and "sir aapki", her own words, must not stop her."""
+    f, c = rig; await asyncio.sleep(.3); await f.said("but आप"); await asyncio.sleep(.3)
+    from agent.server import S
+    call = next(iter(c.srv.app[S]["live"])); call.play_start -= 3; call.seq, call.speaking = 2, True; call.now_text = "sir, आपकी monthly EMI कम करने के एक plan के बारे में बताना था।"
+    await f.said("sir आपकी"); await f.said("आपकी monthly EMI"); await f.said("EMI कम करने का plan"); await asyncio.sleep(.2)
+    assert not any(m["t"] == "clear" for m in c.msgs) and [e["kind"] for e in call.events if e["kind"] in ("over_greeting", "echo_ignored")] == ["over_greeting"] + ["echo_ignored"] * 3
+    await f.said("रुको मुझे एक बात पूछनी है"); await c.wait(lambda m: m["t"] == "clear")
+
+
+async def test_unclear_words_at_the_start_never_skip_the_plan(live):
+    f, c, t = live; t.table = {"minister": {"intent": "unclear", "q": "other", "asks": "employment", "say": "बस एक minute चाहिए sir। आप salaried हैं या खुद का काम करते हैं?"}}
+    await f.said("वो minister वाली कुछ तो था"); m = await c.wait(lambda m: m["t"] == "agent" and m["seq"] == 2)
+    from agent.server import S
+    assert "ek minute" in m["text"] and next(iter(c.srv.app[S]["live"])).dlg.stage == "opening"
+
+
+async def test_answers_after_a_human_gap(live, monkeypatch):
+    from agent import config as C
+    from agent.server import S
+    f, c, t = live; call = next(iter(c.srv.app[S]["live"])); monkeypatch.setattr(C, "REPLY_GAP_S", (1.2, 1.3)); n = len(call.latency)
+    await f.said("हाँ बोलिए"); await c.agent("Flexi"); await asyncio.sleep(1.6)
+    assert len(call.latency) > n and 1150 <= call.latency[-1] < 1600
