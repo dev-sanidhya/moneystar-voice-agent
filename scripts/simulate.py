@@ -1,6 +1,7 @@
 """Phone the running agent with real speech, in real time. The customer is a synthetic voice, so speech recognition hears actual audio.
 Calls run side by side, about a minute and a half in all.   python -m scripts.simulate [phone] [office] [record] [name ...]   ("phone" = 8 kHz line with noise)"""
-import array, asyncio, json, math, random, subprocess, sys, time
+import array, asyncio, json, math, random, subprocess, sys, tempfile, time
+from pathlib import Path
 import aiohttp
 from agent import config as C
 from agent.speech import auth, mac_voice
@@ -66,11 +67,16 @@ class Tape:
         self.cust.extend([0] * (self.now() - len(self.cust)))
         self.cust.extend(int(a[int(i / 1.5)] * (1 - (i / 1.5) % 1) + a[min(n - 1, int(i / 1.5) + 1)] * ((i / 1.5) % 1)) for i in range(int(n * 1.5)))
     def save(self, name):
-        n = max(len(self.agent), len(self.cust)); a, c = self.agent, self.cust
-        a.extend([0] * (n - len(a))); c.extend([0] * (n - len(c)))
-        mix = array.array("h", (max(-32767, min(32767, x + y)) for x, y in zip(a, c)))
+        """What the page plays: her voice at the level set in web/index.html, the customer, and the room behind both."""
+        n = max(len(self.agent), len(self.cust)) + C.OUT_RATE // 2
         d = C.ROOT / "recordings"; d.mkdir(exist_ok=True)
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "s16le", "-ar", str(C.OUT_RATE), "-ac", "1", "-i", "-", "-b:a", "96k", str(d / f"{name}.mp3")], input=mix.tobytes(), check=True)
+        with tempfile.TemporaryDirectory() as t:
+            for k, x in (("a", self.agent), ("c", self.cust)): x.extend([0] * (n - len(x))); Path(t, k).write_bytes(x.tobytes())
+            raw = lambda k: ["-f", "s16le", "-ar", str(C.OUT_RATE), "-ac", "1", "-i", f"{t}/{k}"]
+            sec = n / C.OUT_RATE
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *raw("a"), *raw("c"), *[x for i in (1, 2, 3) for x in ("-stream_loop", "-1", "-i", str(C.ROOT / "web" / f"room{i}.wav"))], "-i", str(C.ROOT / "web" / "handset.wav"), "-filter_complex",
+                f"[0][5]afir=irnorm=-1,volume=1.44[a];[1]highpass=200,lowpass=3600,volume=0.42[c];[2][3][4]amix=inputs=3:normalize=0,aresample={C.OUT_RATE},volume=0.8[o];[a][c][o]amix=inputs=3:duration=first:normalize=0,afade=t=in:d=0.4,afade=t=out:st={sec - .6}:d=0.6,volume=1.7,alimiter=limit=0.8[x]",
+                "-map", "[x]", "-t", str(sec), "-ac", "1", "-ar", "44100", "-b:a", "128k", str(d / f"{name}.mp3")], check=True)
 
 
 async def call(h, name):

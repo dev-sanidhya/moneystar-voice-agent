@@ -119,7 +119,7 @@ dd.new{animation:in .45s cubic-bezier(.2,.8,.2,1)}
      <input id="phone" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="Mobile (optional)" aria-label="Mobile number, optional">
     </div>
     <button id="go" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg><span id="golabel">Start call</span></button>
-    <button class="icon" id="amb" aria-pressed="true" aria-label="Office sound" title="Office sound"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="on" d="M16.500 8.500a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12"/><path class="off" d="m17 9 5 6M22 9l-5 6"/></svg></button>
+    <button class="icon" id="amb" aria-pressed="true" aria-label="Background" title="Background"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="on" d="M16.500 8.500a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12"/><path class="off" d="m17 9 5 6M22 9l-5 6"/></svg></button>
    </div>
   </div>
  </section>
@@ -151,12 +151,20 @@ class Out extends AudioWorkletProcessor{constructor(){super();this.q=[];this.o=0
  process(_,out){const c=out[0][0];for(let i=0;i<c.length;i++){this.g+=(this.tg-this.g)*.002;let h=this.q[0];while(h&&h.end!==undefined){this.port.postMessage({played:h.end});this.q.shift();this.o=0;h=this.q[0]}
   if(!h){c[i]=0;continue}c[i]=h.pcm[this.o++]/32768*this.g;this.at++;if(this.o>=h.pcm.length){this.q.shift();this.o=0}}for(let k=1;k<out[0].length;k++)out[0][k].set(c);if(++this.t%16===0)this.port.postMessage({at:this.at});return true}}
 registerProcessor('out',Out);`;
-let office;fetch('/web/office.wav').then(r=>r.ok?r.arrayBuffer():null).then(b=>office=b).catch(()=>{});
+const get=f=>fetch('/web/'+f+'.wav').then(r=>r.ok?r.arrayBuffer():null).catch(()=>null),handset=get('handset'),rooms=['room1','room2','room3'].map(get);
 let ws,ctxIn,ctxOut,mic,out,an,anOut,room,live,lastA,seqNow=0,playing=false,raf,t0=0,clock;
 let got=0,from=0,said='';                                    // samples received, where this reply starts, its text: used to time the caption
+// She sounds as if she is on a phone, not in the room. handset.wav is the sound of the phone itself, room1 to 3 are the room behind her (scripts/make_phone_sound.py),
+// all shaped to two reference calls. For this page only: on a real call the phone network does the first part
+const VOICE=.72,ROOM=.8;
+async function phone(ctx,src,gain=VOICE){const g=ctx.createGain(),b=await handset;g.gain.value=gain*(b?2:1);
+ if(!b)return src.connect(g);const c=ctx.createConvolver();c.normalize=false;c.buffer=await ctx.decodeAudioData(b.slice(0));return src.connect(c).connect(g)}
+// three layers of different lengths, each from a random point and slowly drifting in level: no two calls, and no two minutes, are the same
+async function roomSound(ctx,to){for(const p of rooms){const b=await p;if(!b)continue;const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=await ctx.decodeAudioData(b.slice(0));s.loop=true;s.connect(g).connect(to);
+ let t=ctx.currentTime;g.gain.setValueAtTime(1,t);for(let i=0;i<120;i++){t+=2+Math.random()*7;g.gain.linearRampToValueAtTime(.75+Math.random()*.5,t)}s.start(0,Math.random()*s.buffer.duration)}}
 const officeOn=()=>$('amb').getAttribute('aria-pressed')==='true';
-async function ambience(){if(!office)return;const s=ctxOut.createBufferSource();room=ctxOut.createGain();s.buffer=await ctxOut.decodeAudioData(office.slice(0));s.loop=true;room.gain.setValueAtTime(0,ctxOut.currentTime);room.gain.linearRampToValueAtTime(officeOn()?1:0,ctxOut.currentTime+.6);s.connect(room).connect(ctxOut.destination);s.start()}
-$('amb').onclick=()=>{$('amb').setAttribute('aria-pressed',!officeOn());if(room&&ctxIn)room.gain.setTargetAtTime(officeOn()?1:0,ctxOut.currentTime,.15)};
+async function ambience(){room=ctxOut.createGain();room.connect(ctxOut.destination);room.gain.setValueAtTime(0,ctxOut.currentTime);room.gain.linearRampToValueAtTime(officeOn()?ROOM:0,ctxOut.currentTime+.6);await roomSound(ctxOut,room)}
+$('amb').onclick=()=>{$('amb').setAttribute('aria-pressed',!officeOn());if(room&&ctxIn)room.gain.setTargetAtTime(officeOn()?ROOM:0,ctxOut.currentTime,.15)};
 
 const el=(cls,text)=>{log.querySelector('.empty')?.remove();const d=document.createElement('div');d.className='m '+cls;const p=document.createElement('p');p.textContent=text;d.append(p);log.append(d);log.scrollTop=1e9;return d};
 const foot=(d,t)=>{let f=d.querySelector('.meta');if(!f){f=document.createElement('div');f.className='meta';d.append(f)}f.textContent=t};
@@ -183,7 +191,7 @@ async function start(){
  const u=URL.createObjectURL(new Blob([WORKLET],{type:'text/javascript'}));
  ctxIn=new AudioContext();ctxOut=new AudioContext({sampleRate:24000,latencyHint:'interactive'});
  await Promise.all([ctxIn.audioWorklet.addModule(u),ctxOut.audioWorklet.addModule(u)]);
- out=new AudioWorkletNode(ctxOut,'out',{numberOfInputs:0,outputChannelCount:[1]});out.connect(ctxOut.destination);anOut=ctxOut.createAnalyser();anOut.fftSize=1024;out.connect(anOut);
+ out=new AudioWorkletNode(ctxOut,'out',{numberOfInputs:0,outputChannelCount:[1]});(await phone(ctxOut,out)).connect(ctxOut.destination);anOut=ctxOut.createAnalyser();anOut.fftSize=1024;out.connect(anOut);
  ambience().catch(()=>{});
  out.port.onmessage=e=>{if('at'in e.data)return caption(e.data.at);if(e.data.played===seqNow)playing=false;send({t:'played',seq:e.data.played})};
  const m=new AudioWorkletNode(ctxIn,'mic'),src=ctxIn.createMediaStreamSource(st);an=ctxIn.createAnalyser();an.fftSize=1024;src.connect(an);src.connect(m);
