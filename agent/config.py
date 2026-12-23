@@ -15,16 +15,23 @@ PLIVO_HTTP = env("PLIVO_HTTP", "https://api.plivo.com/v1/Account")
 VOICES = {"Ritika": "Hiqcy02wuf8a4sCMcdNO", "Meera": "6uWzc4xFj31t4jNJUaED"}  # Koyal female Hindi voices (the script is written for a woman)
 VOICE = env("VOICE", "Ritika")
 PACE = float(env("PACE", "1.2"))       # the most Koyal allows (0.7 to 1.2), and the nearest to the reference calls
-SEED = int(env("SEED", "7"))           # Koyal gives a different reading for each seed. 7 reproduces the Ritika samples on plivo.com
+SEED = int(env("SEED", "2"))           # Koyal gives a different reading for each seed. 2 is the approved one
 RECORD_LINES = env("RECORD_LINES", "0") == "1"   # 1: record missing lines at start-up (uses Koyal credit). 0: only what is already saved
+SCRIPT = env("SCRIPT", "client")       # client: the original, approved script. relaxed: reworded test lines (agent/script_relaxed.py), not approved
 LONG_WORDS = 25       # a line or live reply longer than this is always spoken at the fast pace (1.2). Sanidhya's standing rule: keep it
-# rhythm, measured on two reference calls: about 1.7 s of talk, then a clear pause of about 0.4 s; an answer about 1.4 s after the customer stops
-CALM = float(env("CALM", "0.8"))       # how much of Koyal's pitch movement is kept. 1 leaves her as she is
-PAUSE_COMMA_S = (.28, .42)
-PAUSE_STOP_S = (.36, .60)
-MIN_TALK_S = 1.1      # never two pauses closer than this: no stopping after every two words
-SHORT_GAP_S = 0.10    # pauses that are not real breaks, and after a short "Hello sir"
-LINE_GAP_S = (.30, .50)    # between two lines of one turn
+# her sound (agent/shape.py). Fixed numbers, so any sentence comes out the same way. Chosen by ear against two reference calls: Plan.md
+SHAPE = env("SHAPE", "1") == "1"       # 0: Koyal's own voice, untouched
+MID_HZ = float(env("MID_HZ", "243"))   # where every line sits, as in the reference calls
+BRIGHT_DB, LOUD_DB = -11.0, 32.3       # and how bright and how loud, so a fresh reply sounds like the line before it
+PHRASE_LIFT = .35                      # how much higher or lower one phrase may sit than the rest of its line, as a share of what Koyal did
+FALL_CUT = .6                          # how much of the tune Koyal repeats in every phrase is taken out
+TUNE = float(env("TUNE", ".8"))        # how much of the rest is kept. Lower sounds flat and robotic
+STRESS_CUT = .25                       # how far falsely stressed syllables come down. Higher sounds flat
+PAUSE_COMMA_S = (.27, .36)
+PAUSE_STOP_S = (.46, .60)
+BREATH_WORDS = 12                      # a stretch longer than this without a stop gets one, at a natural place
+FIRST_S = 1.2                          # a live reply may start at a comma once this much is ready
+LINE_GAP_S = (.42, .56)                # between two lines of one turn: a full stop, however short the line
 REPLY_GAP_S = tuple(float(x) for x in env("REPLY_GAP", "1.15,1.6").split(","))    # 0,0 answers as fast as possible
 PACES = {"": PACE, "fast": float(env("PACE_FAST", "1.2")), "slow": float(env("PACE_SLOW", "1.0"))}   # fast: long lines, or when the customer is in a hurry. slow: on request
 GEMINI_KEY = env("GEMINI_API_KEY", "")

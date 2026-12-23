@@ -1,6 +1,7 @@
 """Indian English. A Hindi voice reads Latin spelling with a foreign accent, so it is given English words in Devanagari, the way
 people here say them. Only the voice sees this: the screen and the logs keep normal spelling."""
 import re
+from . import config as C
 
 _T = """a अ|aadhaar आधार|able एबल|about अबाउट|above अबव|accept एक्सेप्ट|account अकाउंट|actually एक्चुअली|add ऐड|added ऐडेड|advance एडवांस|advisor एडवाइज़र|affects अफेक्ट्स|after आफ्टर|afternoon आफ्टरनून|again अगेन|against अगेंस्ट|ahead अहेड|ai ए आई|
 all ऑल|along अलॉन्ग|already ऑलरेडी|alright ऑलराइट|also ऑल्सो|am ऐम|amount अमाउंट|an ऐन|and एंड|another अनदर|any एनी|anyone एनीवन|anything एनीथिंग|apologies अपॉलोजीज़|application एप्लीकेशन|apply अप्लाई|
@@ -38,23 +39,25 @@ def number(text: str) -> bool:
     return sum(w in known for w in re.split(r"[\s,.]+", text)) >= 8
 
 
-def commas(text: str) -> str:
-    """She stops at every comma, so keep only those at a real break: five words or more since the last one, and three or more to come."""
-    parts, out, since = re.split(r"(,\s+|(?<=[।?!.])\s+)", text), [], 0
-    for i, p in enumerate(parts):
-        if i % 2 == 0: since += len(p.split()); out.append(p)
-        elif p[0] != ",": since = 0; out.append(" ")
-        elif since >= 5 and len(parts[i + 1].split()) >= 3: since = 0; out.append(", ")
-        else: out.append(" ")
-    return "".join(out)
+_TURN = {"और", "ताकि", "तो", "या", "लेकिन", "जिसमें", "क्योंकि", "and", "so", "but", "because", "which"}      # people breathe before these
+_DONE = {"करके", "मिलाकर", "लेकर", "देखकर", "देकर"}                                                               # and after these
+
+
+def breathe(text: str) -> str:
+    """A long stretch without a stop gets one comma, at the natural place nearest its middle."""
+    out = []
+    for part in re.split(r"(?<=[।?!,.])\s+", text):
+        w = part.split(); at = [i for i in range(4, len(w) - 3) if w[i] in _TURN or w[i - 1] in _DONE]
+        if len(w) > C.BREATH_WORDS and at: i = min(at, key=lambda i: abs(i - len(w) / 2)); w[i - 1] += ","
+        out.append(" ".join(w))
+    return " ".join(out)
 
 
 def spoken(text: str) -> str:
-    """What Koyal is sent. In a Hindi sentence English words stay in Latin letters, as in Plivo's own samples. A sentence that is all
-    English goes in Devanagari, or the voice turns British or American."""
-    if not number(text): text = commas(text)
-    parts = re.split(r"(?<=[।?!])\s+|(?<=[^\W\d_]{2}\.)\s+", text)
-    return re.sub(r"\s+", " ", " ".join(p if re.search("[\u0900-\u097f]", p) else indian(p) for p in parts)).strip()
+    """What Koyal is sent: full punctuation, because its own pauses follow it, and English words in English letters. EMI goes letter by letter, or
+    its first letter melts into the word before it."""
+    text = re.sub(r"\s+", " ", text).strip()
+    return text if number(text) else re.sub(r"\bEMI(?:s|'s)?\b", "E M I", breathe(text))
 
 
 def unknown(text: str) -> list[str]:

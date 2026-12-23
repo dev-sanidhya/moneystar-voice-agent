@@ -178,7 +178,7 @@ class Call:
                     self.latency.append(ms)
                     await self.send(t="latency", ms=ms, by=rec.get("by"))
             await self._pcm(seq, pcm)
-        gap = lambda t: b"\0\0" * int(C.OUT_RATE * (C.SHORT_GAP_S / 2 if len(t.split()) <= 5 else random.uniform(*C.LINE_GAP_S)))
+        gap = lambda t: b"\0\0" * int(C.OUT_RATE * random.uniform(*C.LINE_GAP_S))
         try:
             for i, text in enumerate(texts):
                 if done: self.marks.append(self.sent_bytes)

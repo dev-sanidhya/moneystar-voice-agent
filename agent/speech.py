@@ -1,12 +1,12 @@
 """Plivo Mayna (speech to text) and Koyal (text to speech) clients."""
 from __future__ import annotations
 from collections import deque
-import random, array, asyncio, base64, hashlib, json, tempfile, time, wave
+import random, array, asyncio, base64, hashlib, json, tempfile, time, uuid, wave
 from urllib.parse import urlencode
 import aiohttp
 from . import config as C
-from .accent import number, spoken
-from .calm import calm, ready
+from .accent import spoken
+from .shape import STOP, gap, ready, shape
 from .script import DIGITS, DIGITS_EN, STATIC, STATIC_EN, STATIC_HI, render
 
 KEYTERMS = ["Bajaj Finserv", "Bajaj Finance", "MoneyStar", "CIBIL", "EMI", "OD", "overdraft", "balance transfer", "salaried", "self-employed",
@@ -293,126 +293,134 @@ def tail(pcm: bytes, thresh: int = 200, keep_ms: int = 60) -> bytes:
     return a[: max(0, k) + C.OUT_RATE * keep_ms // 1000].tobytes()
 
 
-class Rhythm:
-    """Her pauses, as the sound streams through. Koyal decides where; a real break gets the length people give it, the rest nearly vanish."""
-    N = C.OUT_RATE // 100 * 2                                   # 10 ms, in bytes
-    KEEP = int(C.SHORT_GAP_S * 100)
+class Line:
+    """One line on its way from Koyal to the customer. Sound and word times go in as they arrive; finished stretches come out, each ending at a real pause.
+    Saved lines and fresh replies both go through here, so they sound the same."""
 
-    def __init__(self, seed: str): self.rnd, self.buf, self.quiet, self.talk, self.held = random.Random(seed), b"", 0, 0, []
+    def __init__(self, text: str):
+        self.text, self.buf, self.at, self.words, self.word, self.done, self.heard = text, b"", 0.0, [], None, 0, {}
+        self.rnd, self.wait = random.Random(text), 0.0          # wait: the pause owed before the next stretch
 
-    def feed(self, pcm: bytes) -> bytes:
+    def feed(self, pcm: bytes = b"", chars=()) -> list[bytes]:
         self.buf += pcm
-        out, n = [], len(self.buf) // self.N * self.N
-        for i in range(0, n, self.N):
-            f = self.buf[i:i + self.N]
-            a = array.array("h", f)[::4]
-            if sum(x * x for x in a) < 160 * 160 * len(a):
-                self.quiet += 1
-                if self.quiet <= self.KEEP: out.append(f)
-                else: self.held.append(f)
-                continue
-            if self.quiet >= 16 and self.talk >= C.MIN_TALK_S * 100:      # a real break
-                want = int(100 * self.rnd.uniform(*(C.PAUSE_STOP_S if self.quiet >= 30 else C.PAUSE_COMMA_S)))
-                out.append(bytes(self.N * max(0, want - self.KEEP - 3))); self.talk = 0
-            out += self.held[-3:] + [f]                         # with the soft start of the next word
-            self.quiet, self.held, self.talk = 0, [], self.talk + 1
-        self.buf = self.buf[n:]
-        return b"".join(out)
+        for c, start, length in chars:
+            if c == " ":
+                if self.word: self.words.append(tuple(self.word)); self.word = None
+            elif self.word: self.word[0] += c; self.word[2] = (start + length) / 1000
+            else: self.word = [c, start / 1000, (start + length) / 1000]
+        out, k = [], self.done
+        starts = self.words + ([tuple(self.word)] if self.word else [])
+        while k + 1 < len(starts) and starts[k + 1][1] + .2 < len(self.buf) / (2 * C.OUT_RATE):
+            w = starts[k][0]
+            if w[-1] in STOP or w[-1] == "," and starts[k + 1][1] - self.at >= C.FIRST_S:
+                q = self._silence(starts[k][1], starts[k + 1][1] + .17)
+                if q and (w[-1] in STOP or q[1] - q[0] >= .12):
+                    out.append(self._cut(q[0] + .02, k + 1)); self.at = max(q[0] + .02, q[1] - .02)
+                    self.wait = max(0.0, (gap(w, starts[k + 1][0], k == 0 or starts[k - 1][0][-1] in STOP, self.rnd) or 0) - .04)
+            k += 1
+        return out
 
-    def end(self) -> bytes: return b"".join(self.held[-3:]) + self.buf
+    def _silence(self, a: float, b: float):
+        """The longest quiet stretch between two moments"""
+        n = C.OUT_RATE // 100; best, run = None, None
+        for i in range(int(a * 100), int(b * 100) + 1):
+            f = array.array("h", self.buf[i * n * 2:(i + 1) * n * 2])
+            if len(f) == n and sum(x * x for x in f[::4]) < 160 * 160 * len(f[::4]):
+                run = (run[0] if run else i / 100, (i + 1) / 100)
+                if not best or run[1] - run[0] > best[1] - best[0]: best = run
+            else: run = None
+        return best if best and best[1] - best[0] >= .05 else None
 
+    def _cut(self, end: float | None, k: int) -> bytes:
+        i, j = int(self.at * C.OUT_RATE) * 2, len(self.buf) if end is None else int(end * C.OUT_RATE) * 2
+        mine = [(w, max(0.0, a - self.at), b - self.at) for w, a, b in self.words[self.done:k]]; self.done = k
+        pcm = shape(trim(self.buf[i:j]) if i == 0 and not mine else self.buf[i:j], mine, self.text, self.heard)
+        return b"\0\0" * int(self.wait * C.OUT_RATE) + pcm
 
-def paced(pcm: bytes, seed: str) -> bytes:
-    r = Rhythm(seed)
-    return r.feed(pcm) + r.end()
-
-
-async def phrases(src):
-    """Calm the pitch phrase by phrase, cutting in a silence, so a long line starts as soon as its first phrase is there."""
-    N, buf, at, quiet = C.OUT_RATE // 100 * 2, b"", 0, 0        # 10 ms
-    async for c in src:
-        buf += c
-        while at + N <= len(buf):
-            a = array.array("h", buf[at:at + N])[::4]; at += N
-            quiet = quiet + 1 if sum(x * x for x in a) < 160 * 160 * len(a) else 0
-            if quiet >= 8 and at > C.OUT_RATE * 2 * 1.2:        # 80 ms of silence after at least 1.2 s
-                yield await asyncio.to_thread(calm, buf[:at])
-                buf, at, quiet = buf[at:], 0, 0
-    if buf: yield await asyncio.to_thread(calm, buf)
+    def end(self) -> bytes:
+        if self.word: self.words.append(tuple(self.word)); self.word = None
+        return tail(self._cut(None, len(self.words)))
 
 
 class Voice:
-    """Koyal. Fixed script lines come from a disk cache (instant); live text streams over HTTP."""
+    """Koyal. Script lines come from a disk cache (instant); fresh text streams. Both are finished by Line."""
 
     def __init__(self, http: aiohttp.ClientSession):
         self.http = http
         self.mem: dict[str, bytes] = {}
+        self.idle: list = []                                    # open sockets waiting for the next reply
         self.dir = C.ROOT / "cache"
         self.dir.mkdir(exist_ok=True)
 
     def _key(self, text: str, pace: str = "") -> str:
-        return hashlib.sha1((f"{C.VOICE}|{C.PACES[pace]}|koyal-v3|{C.SEED}|{spoken(text)}" if C.SPEECH == "plivo" else f"mac|{text}").encode()).hexdigest()
+        return hashlib.sha1((f"{C.VOICE}|{C.PACES[pace]}|koyal-ws1|{C.SEED}|{spoken(text)}" if C.SPEECH == "plivo" else f"mac|{text}").encode()).hexdigest()
 
     def cached(self, text: str, pace: str = "") -> bytes | None:
         k = self._key(text, pace)
         if k not in self.mem:
-            p = self.dir / f"{k}.pcm"
-            soft = self.dir / f"{k}.calm.pcm"                   # scripts/calm_voice.py
-            if soft.exists(): p = soft
-            if p.exists(): self.mem[k] = self._finish(p.read_bytes(), text)
+            p = self.dir / f"{k}.neha.pcm"                      # finished. Koyal's own sound and word times are in {k}.raw.pcm and {k}.json (scripts/reshape.py)
+            if p.exists(): self.mem[k] = p.read_bytes()
         return self.mem.get(k)
 
-    @staticmethod
-    def _finish(pcm: bytes, text: str) -> bytes: return tail(pcm if number(text) else paced(pcm, text))
-
-    async def stream(self, text: str, pace: str = ""):
-        """Live speech, with the same pauses and calm pitch as the saved lines."""
-        if number(text):
-            async for c in self._stream(text, pace): yield c
-            return
-        s, src = Rhythm(text), self._stream(text, pace)
-        async for c in phrases(src) if ready() and C.SPEECH == "plivo" else src:
-            if c := s.feed(c): yield c
-        if c := s.end(): yield c
-
-    async def _stream(self, text: str, pace: str = ""):
-        """Yield PCM chunks as Koyal makes them. Retries only while nothing has been spoken yet."""
+    async def stream(self, text: str, pace: str = "", keep: list | None = None):
+        """Fresh speech, finished stretch by stretch as Koyal makes it."""
         if C.SPEECH != "plivo":
-            yield trim(await mac_voice(text))
-            return
+            yield trim(await mac_voice(text)); return
+        line, first = Line(spoken(text)), True
+        async for pcm, chars in self._koyal(spoken(text), C.PACES[pace]):
+            if keep is not None: keep.append((pcm, chars))
+            for c in await asyncio.to_thread(line.feed, pcm, chars):
+                yield trim(c) if first else c
+                first = False
+        if c := await asyncio.to_thread(line.end): yield trim(c) if first else c
+
+    async def _socket(self):
+        while self.idle:
+            ws = self.idle.pop()
+            if not ws.closed: return ws
+        return await self.http.ws_connect(f"{C.PLIVO_WS}/{C.PLIVO_ID}/TTS/Realtime/", headers=auth(), heartbeat=30, max_msg_size=0)
+
+    async def _koyal(self, text: str, pace: float):
+        """Yield (sound, word times) as Koyal makes them. Retries only while nothing has been heard yet, then once over plain HTTP, without word times."""
         for attempt in range(3):
-            got, head = False, b""
+            got, ws = False, None
             try:
-                async with self.http.post(f"{C.PLIVO_HTTP}/{C.PLIVO_ID}/TTS/", headers=auth(), json={
-                    "voice_id": C.VOICES[C.VOICE], "text": spoken(text), "language": "hi", "pace": C.PACES[pace], "seed": C.SEED,
-                    "output_format": {"container": "raw", "encoding": "pcm_s16le", "sample_rate": C.OUT_RATE}}) as r:
-                    if r.status != 200:
-                        body = (await r.text())[:200]
-                        if r.status in (429, 502, 503) and attempt < 2:
-                            await asyncio.sleep(0.3 * (attempt + 1)); continue
-                        raise RuntimeError(f"Koyal {r.status}: {body}")
-                    odd = b""
-                    async for c in r.content.iter_any():
-                        c = odd + c
-                        odd = c[len(c) // 2 * 2:]
-                        c = c[: len(c) // 2 * 2]
-                        if not got:
-                            head += c
-                            t = trim(head)
-                            if not t: continue
-                            got, c = True, t
-                        if c: yield c
-                    return
-            except (aiohttp.ClientError, asyncio.TimeoutError):
-                if got or attempt == 2: raise
+                ws = await self._socket(); ctx = uuid.uuid4().hex
+                await ws.send_json({"type": "text", "context_id": ctx, "voice_id": C.VOICES[C.VOICE], "text": text, "finish": True, "language": "hi", "pace": pace, "seed": C.SEED,
+                                    "continuation": False, "timestamps": True, "output_format": {"container": "raw", "encoding": "pcm_s16le", "sample_rate": C.OUT_RATE}})
+                while True:
+                    m = await ws.receive(timeout=10)
+                    if m.type == aiohttp.WSMsgType.BINARY:
+                        got = True; yield m.data[2 + int.from_bytes(m.data[:2], "little"):], []
+                    elif m.type == aiohttp.WSMsgType.TEXT:
+                        d = json.loads(m.data)
+                        if d.get("context_id") not in (None, ctx): continue
+                        if d["type"] == "timestamps": yield b"", list(zip(d["chars"], d["start_ms"], d["duration_ms"]))
+                        elif d["type"] == "error": raise RuntimeError(f"Koyal {d.get('status_code')}: {d.get('code')} {d.get('message')}")
+                        elif d["type"] == "done":
+                            if len(self.idle) < 8: self.idle.append(ws); ws = None
+                            return
+                    else: raise ConnectionError("Koyal closed the line")
+            except (aiohttp.ClientError, asyncio.TimeoutError, ConnectionError, RuntimeError):
+                if got: raise
+                if attempt == 2: break
+                await asyncio.sleep(.3 * attempt)
+            finally:
+                if ws is not None: await ws.close()             # stopped half way: never reuse it, the rest of the old reply is still coming
+        async with self.http.post(f"{C.PLIVO_HTTP}/{C.PLIVO_ID}/TTS/", headers=auth(), json={
+                "voice_id": C.VOICES[C.VOICE], "text": text, "language": "hi", "pace": pace, "seed": C.SEED,
+                "output_format": {"container": "raw", "encoding": "pcm_s16le", "sample_rate": C.OUT_RATE}}) as r:
+            if r.status != 200: raise RuntimeError(f"Koyal {r.status}: {(await r.text())[:200]}")
+            yield await r.read(), []
 
     async def make(self, text: str, pace: str = "") -> bytes:
         b = self.cached(text, pace)
         if b is None:
-            b = b"".join([c async for c in self._stream(text, pace)])
-            k = self._key(text, pace)
-            (self.dir / f"{k}.pcm").write_bytes(b)
-            self.mem[k] = b = self._finish(b, text)
+            keep: list = []; b = b"".join([c async for c in self.stream(text, pace, keep)]); k = self._key(text, pace)
+            if keep:
+                (self.dir / f"{k}.raw.pcm").write_bytes(b"".join(p for p, _ in keep))
+                (self.dir / f"{k}.json").write_text(json.dumps({"text": spoken(text), "chars": [c for _, cs in keep for c in cs]}, ensure_ascii=False))
+            (self.dir / f"{k}.neha.pcm").write_bytes(b); self.mem[k] = b
         return b
 
     async def prewarm(self, sirs=("sir", "ma'am"), progress=lambda d, n: None, lang="", pace=""):
