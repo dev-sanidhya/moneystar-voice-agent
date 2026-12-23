@@ -95,6 +95,7 @@ BELOW = re.compile(r"नीचे|कम|below|less|neeche|\bkam\b", re.I)
 
 
 R_OTHERS = re.compile(r"(मेरे|मेरी|मेरा|mere|meri|mera|my|उसकी|उनकी|उसका) (एक |ek )?(wife|husband|बीवी|पत्नी|पति|भाई|bhai|brother|sister|बहन|बेटे|बेटी|beta|son|daughter|दोस्त|dost|friend|papa|पापा|मम्मी|पिता|father|mother|boss|CA\b|ca\b|पड़ोसी|साले|जीजा)", re.I)
+R_AUDIO = re.compile(r"volume|वॉल्यूम|वाल्यूम|(आवाज|आवाज़|awaa?z|voice).{0,14}(कम|कट|धीमी|धीमा|फट|गूंज|नहीं आ|kam|kat|dheemi|nahi aa|break|low)|(voice|line) is (breaking|not clear)", re.I)
 R_CHANNEL = re.compile(r"\be?.?mail\b|ईमेल|मेल (पर|पे)|\bsms\b|एसएमएस|telegram|courier|post (से|se)", re.I)
 
 
@@ -162,6 +163,7 @@ def rules(text: str, stage: str) -> NLU | None:
     if stage == "salary" and len(w) <= 6 and not N.amounts(text) and bool(N.MONTHLY.search(text)) != bool(N.ANNUAL.search(text)) and not R_Q.search(text):
         return NLU("info")                                   # "mahine ka"
     if R_OTHERS.search(N.norm(text)): return None             # about their wife, brother, friend: a keyword would mislead
+    if R_AUDIO.search(N.norm(text)): return NLU("repeat")     # "volume kam ho gaya": say it again
     quick = instant(text, stage, w)
     if quick: return quick
     if len(w) > 7:

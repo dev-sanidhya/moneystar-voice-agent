@@ -1,5 +1,6 @@
 """Plivo Mayna (speech to text) and Koyal (text to speech) clients."""
 from __future__ import annotations
+from collections import deque
 import array, asyncio, base64, hashlib, json, tempfile, time, wave
 from urllib.parse import urlencode
 import aiohttp
@@ -46,14 +47,36 @@ class Gate:
     soft start of a word. That costs no reply time: we wait 0.25 s of silence before asking for the text anyway."""
     LATE_S, HANG_S = 0.1, 0.6
 
-    def __init__(self): self.line, self.held, self.open_for, self.noise, self.loud = [], 0.0, 0.0, 120.0, 0.0
+    def __init__(self, playing=lambda: False):
+        self.line, self.held, self.open_for, self.noise, self.loud = [], 0.0, 0.0, 120.0, 0.0
+        self.playing, self.after = playing, 0.0                   # is she speaking? (and a moment after, while the room still rings)
+        self.echo: deque = deque(maxlen=150)                      # how loud the mic is while only she speaks: her own voice coming back
+        self.voice = 0.0                                          # how loud this customer usually is
+
+    def bar(self) -> float:
+        """How loud a sound must be to interrupt her: well above her own echo, and near this customer's normal voice."""
+        e = sorted(self.echo)
+        floor = min(900.0, max(400.0, self.voice * 0.45)) if self.voice else 700.0
+        return max(floor, 2.5 * e[int(len(e) * 0.8)]) if len(e) >= 8 else max(floor, 900.0)
+
+    def levels(self) -> dict:
+        e = sorted(self.echo)
+        return {"room": round(self.noise), "customer": round(self.voice), "her_echo": round(e[int(len(e) * 0.8)]) if e else None, "needed_to_interrupt": round(self.bar())}
 
     def __call__(self, pcm: bytes, w: float) -> list[tuple[bytes, float]]:
         n = len(pcm) / 2 / C.IN_RATE
         a = array.array("h", pcm)[::4]
         rms = (sum(x * x for x in a) / max(1, len(a))) ** 0.5
-        if rms > max(300, self.noise * 2.2):
+        self.after = 0.3 if self.playing() else max(0.0, self.after - n)
+        if self.after > 0 and self.open_for <= 0:                # she is speaking and nobody has cut in yet
+            if rms > self.bar(): self.loud += n
+            else:
+                self.loud = max(0.0, self.loud - n / 2)
+                self.echo.append(rms)
+            if self.loud >= 0.12: self.open_for = self.HANG_S + self.LATE_S
+        elif rms > max(300, self.noise * 2.2):
             self.loud += n
+            self.voice = self.voice * 0.97 + rms * 0.03 if self.voice else rms
             if self.loud >= 0.035 or self.open_for > 0: self.open_for = self.HANG_S + self.LATE_S     # a single click is not speech
         else:
             self.loud, self.open_for = 0.0, self.open_for - n
@@ -75,6 +98,8 @@ class PlivoSTT:
         self.http, self.on, self.log = http, on, log
         self.q: asyncio.Queue = asyncio.Queue(maxsize=250)  # about 5 s of audio while reconnecting
         self.closed = False
+        self.playing = lambda: False         # the call sets this: is she speaking right now?
+        self.gate: Gate | None = None
         self.ready = asyncio.Event()
         self.clock: list[tuple[float, float]] = []  # (audio seconds sent, wall time), for true latency
         self.secs = 0.0
@@ -153,7 +178,8 @@ class PlivoSTT:
         self.secs += n
 
     async def _send(self, ws):
-        ear, gate = Pause(), Gate()
+        ear, gate = Pause(), Gate(lambda: self.playing())
+        self.gate = gate
         while True:
             pcm, w = await self._next()
             if pcm is None:
@@ -161,7 +187,7 @@ class PlivoSTT:
             for b, bw in gate(pcm, w):
                 self._track(b, bw)
                 await ws.send_bytes(b)
-            e = ear.hear(pcm, self.secs)
+            e = ear.hear(pcm if gate.open_for > 0 else bytes(len(pcm)), self.secs)      # what the gate rejects is not somebody talking
             if e == "start": await self.on("SpeechStarted", {})
             elif e == "stop":
                 await ws.send_str('{"type":"Finalize"}')
