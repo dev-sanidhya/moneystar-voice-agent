@@ -1,11 +1,12 @@
 """Plivo Mayna (speech to text) and Koyal (text to speech) clients."""
 from __future__ import annotations
 from collections import deque
-import array, asyncio, base64, hashlib, json, tempfile, time, wave
+import random, array, asyncio, base64, hashlib, json, tempfile, time, wave
 from urllib.parse import urlencode
 import aiohttp
 from . import config as C
-from .accent import indian
+from .accent import number, spoken
+from .calm import calm, ready
 from .script import DIGITS, DIGITS_EN, STATIC, STATIC_EN, STATIC_HI, render
 
 KEYTERMS = ["Bajaj Finserv", "Bajaj Finance", "MoneyStar", "CIBIL", "EMI", "OD", "overdraft", "balance transfer", "salaried", "self-employed",
@@ -45,19 +46,21 @@ class Gate:
     """Only the person at the microphone reaches the recogniser. Mayna turns even a faint murmur (our office sound, people across
     the room) into words, however quiet, so anything well below speaking level is sent as silence. Audio runs 0.1 s late, to keep the
     soft start of a word. That costs no reply time: we wait 0.25 s of silence before asking for the text anyway."""
-    LATE_S, HANG_S = 0.1, 0.6
+    LATE_S, HANG_S, SETTLE_S = 0.1, 0.6, 4.0
 
     def __init__(self, playing=lambda: False):
         self.line, self.held, self.open_for, self.noise, self.loud = [], 0.0, 0.0, 120.0, 0.0
         self.playing, self.after = playing, 0.0                   # is she speaking? (and a moment after, while the room still rings)
         self.echo: deque = deque(maxlen=150)                      # how loud the mic is while only she speaks: her own voice coming back
+        self.spoken = 0.0                                         # seconds she has spoken so far
         self.voice = 0.0                                          # how loud this customer usually is
 
     def bar(self) -> float:
         """How loud a sound must be to interrupt her: well above her own echo, and near this customer's normal voice."""
         e = sorted(self.echo)
-        floor = min(900.0, max(400.0, self.voice * 0.45)) if self.voice else 700.0
-        return max(floor, 2.5 * e[int(len(e) * 0.8)]) if len(e) >= 8 else max(floor, 900.0)
+        floor = min(1200.0, max(450.0, self.voice * 0.55)) if self.voice else 800.0
+        if self.spoken < self.SETTLE_S: floor = max(floor, 2200.0)      # the browser's echo cancelling needs a few seconds to learn the room
+        return max(floor, 2.5 * e[int(len(e) * 0.8)], 1.7 * e[int(len(e) * 0.97)]) if len(e) >= 8 else max(floor, 1000.0)
 
     def levels(self) -> dict:
         e = sorted(self.echo)
@@ -68,6 +71,7 @@ class Gate:
         a = array.array("h", pcm)[::4]
         rms = (sum(x * x for x in a) / max(1, len(a))) ** 0.5
         self.after = 0.3 if self.playing() else max(0.0, self.after - n)
+        if self.after > 0: self.spoken += n
         if self.after > 0 and self.open_for <= 0:                # she is speaking and nobody has cut in yet
             if rms > self.bar(): self.loud += n
             else:
@@ -289,6 +293,54 @@ def tail(pcm: bytes, thresh: int = 200, keep_ms: int = 60) -> bytes:
     return a[: max(0, k) + C.OUT_RATE * keep_ms // 1000].tobytes()
 
 
+class Rhythm:
+    """Her pauses, as the sound streams through. Koyal decides where; a real break gets the length people give it, the rest nearly vanish."""
+    N = C.OUT_RATE // 100 * 2                                   # 10 ms, in bytes
+    KEEP = int(C.SHORT_GAP_S * 100)
+
+    def __init__(self, seed: str): self.rnd, self.buf, self.quiet, self.talk, self.held = random.Random(seed), b"", 0, 0, []
+
+    def feed(self, pcm: bytes) -> bytes:
+        self.buf += pcm
+        out, n = [], len(self.buf) // self.N * self.N
+        for i in range(0, n, self.N):
+            f = self.buf[i:i + self.N]
+            a = array.array("h", f)[::4]
+            if sum(x * x for x in a) < 160 * 160 * len(a):
+                self.quiet += 1
+                if self.quiet <= self.KEEP: out.append(f)
+                else: self.held.append(f)
+                continue
+            if self.quiet >= 16 and self.talk >= C.MIN_TALK_S * 100:      # a real break
+                want = int(100 * self.rnd.uniform(*(C.PAUSE_STOP_S if self.quiet >= 30 else C.PAUSE_COMMA_S)))
+                out.append(bytes(self.N * max(0, want - self.KEEP - 3))); self.talk = 0
+            out += self.held[-3:] + [f]                         # with the soft start of the next word
+            self.quiet, self.held, self.talk = 0, [], self.talk + 1
+        self.buf = self.buf[n:]
+        return b"".join(out)
+
+    def end(self) -> bytes: return b"".join(self.held[-3:]) + self.buf
+
+
+def paced(pcm: bytes, seed: str) -> bytes:
+    r = Rhythm(seed)
+    return r.feed(pcm) + r.end()
+
+
+async def phrases(src):
+    """Calm the pitch phrase by phrase, cutting in a silence, so a long line starts as soon as its first phrase is there."""
+    N, buf, at, quiet = C.OUT_RATE // 100 * 2, b"", 0, 0        # 10 ms
+    async for c in src:
+        buf += c
+        while at + N <= len(buf):
+            a = array.array("h", buf[at:at + N])[::4]; at += N
+            quiet = quiet + 1 if sum(x * x for x in a) < 160 * 160 * len(a) else 0
+            if quiet >= 8 and at > C.OUT_RATE * 2 * 1.2:        # 80 ms of silence after at least 1.2 s
+                yield await asyncio.to_thread(calm, buf[:at])
+                buf, at, quiet = buf[at:], 0, 0
+    if buf: yield await asyncio.to_thread(calm, buf)
+
+
 class Voice:
     """Koyal. Fixed script lines come from a disk cache (instant); live text streams over HTTP."""
 
@@ -299,16 +351,31 @@ class Voice:
         self.dir.mkdir(exist_ok=True)
 
     def _key(self, text: str, pace: str = "") -> str:
-        return hashlib.sha1((f"{C.VOICE}|{C.PACES[pace]}|koyal-v2|{indian(text)}" if C.SPEECH == "plivo" else f"mac|{text}").encode()).hexdigest()
+        return hashlib.sha1((f"{C.VOICE}|{C.PACES[pace]}|koyal-v3|{C.SEED}|{spoken(text)}" if C.SPEECH == "plivo" else f"mac|{text}").encode()).hexdigest()
 
     def cached(self, text: str, pace: str = "") -> bytes | None:
         k = self._key(text, pace)
         if k not in self.mem:
             p = self.dir / f"{k}.pcm"
-            if p.exists(): self.mem[k] = tail(p.read_bytes())
+            soft = self.dir / f"{k}.calm.pcm"                   # scripts/calm_voice.py
+            if soft.exists(): p = soft
+            if p.exists(): self.mem[k] = self._finish(p.read_bytes(), text)
         return self.mem.get(k)
 
+    @staticmethod
+    def _finish(pcm: bytes, text: str) -> bytes: return tail(pcm if number(text) else paced(pcm, text))
+
     async def stream(self, text: str, pace: str = ""):
+        """Live speech, with the same pauses and calm pitch as the saved lines."""
+        if number(text):
+            async for c in self._stream(text, pace): yield c
+            return
+        s, src = Rhythm(text), self._stream(text, pace)
+        async for c in phrases(src) if ready() and C.SPEECH == "plivo" else src:
+            if c := s.feed(c): yield c
+        if c := s.end(): yield c
+
+    async def _stream(self, text: str, pace: str = ""):
         """Yield PCM chunks as Koyal makes them. Retries only while nothing has been spoken yet."""
         if C.SPEECH != "plivo":
             yield trim(await mac_voice(text))
@@ -317,7 +384,7 @@ class Voice:
             got, head = False, b""
             try:
                 async with self.http.post(f"{C.PLIVO_HTTP}/{C.PLIVO_ID}/TTS/", headers=auth(), json={
-                    "voice_id": C.VOICES[C.VOICE], "text": indian(text), "language": "hi", "pace": C.PACES[pace],
+                    "voice_id": C.VOICES[C.VOICE], "text": spoken(text), "language": "hi", "pace": C.PACES[pace], "seed": C.SEED,
                     "output_format": {"container": "raw", "encoding": "pcm_s16le", "sample_rate": C.OUT_RATE}}) as r:
                     if r.status != 200:
                         body = (await r.text())[:200]
@@ -342,24 +409,25 @@ class Voice:
     async def make(self, text: str, pace: str = "") -> bytes:
         b = self.cached(text, pace)
         if b is None:
-            b = b"".join([c async for c in self.stream(text, pace)])
+            b = b"".join([c async for c in self._stream(text, pace)])
             k = self._key(text, pace)
             (self.dir / f"{k}.pcm").write_bytes(b)
-            self.mem[k] = b = tail(b)
+            self.mem[k] = b = self._finish(b, text)
         return b
 
     async def prewarm(self, sirs=("sir", "ma'am"), progress=lambda d, n: None, lang="", pace=""):
         """Record every fixed line once. lang: '' (the client's Hinglish), 'en' or 'hi' (plain Hindi)."""
         ids = {"": STATIC, "en": STATIC_EN, "hi": STATIC_HI}[lang]
         texts = [render(i, s, lang == "en", lang == "hi")[0] for s in sirs for i in ids] + (DIGITS_EN if lang == "en" else DIGITS)
-        texts = [t for t in dict.fromkeys(texts) if self.cached(t, pace) is None]
+        todo = [(t, pace or ("fast" if len(t.split()) > C.LONG_WORDS else "")) for t in dict.fromkeys(texts)]      # each line at the pace it is played
+        texts = [x for x in todo if self.cached(*x) is None]
         sem, done = asyncio.Semaphore(4), 0
 
         async def one(t):
             nonlocal done
             async with sem:
                 for n in range(5):
-                    try: await self.make(t, pace); break
+                    try: await self.make(*t); break
                     except RuntimeError as e:
                         if n == 4 or not any(c in str(e) for c in ("429", "503", "500")): raise
                         await asyncio.sleep(4 * (n + 1))

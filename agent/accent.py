@@ -31,5 +31,31 @@ def indian(text: str) -> str:
     return re.sub(r"\s+", " ", _WORD.sub(one, text.replace("’", "'"))).strip()
 
 
+def number(text: str) -> bool:
+    """A phone number being read back. That one needs its pauses."""
+    from .script import DIGITS, DIGITS_EN
+    known = {*DIGITS, *DIGITS_EN}
+    return sum(w in known for w in re.split(r"[\s,.]+", text)) >= 8
+
+
+def commas(text: str) -> str:
+    """She stops at every comma, so keep only those at a real break: five words or more since the last one, and three or more to come."""
+    parts, out, since = re.split(r"(,\s+|(?<=[।?!.])\s+)", text), [], 0
+    for i, p in enumerate(parts):
+        if i % 2 == 0: since += len(p.split()); out.append(p)
+        elif p[0] != ",": since = 0; out.append(" ")
+        elif since >= 5 and len(parts[i + 1].split()) >= 3: since = 0; out.append(", ")
+        else: out.append(" ")
+    return "".join(out)
+
+
+def spoken(text: str) -> str:
+    """What Koyal is sent. In a Hindi sentence English words stay in Latin letters, as in Plivo's own samples. A sentence that is all
+    English goes in Devanagari, or the voice turns British or American."""
+    if not number(text): text = commas(text)
+    parts = re.split(r"(?<=[।?!])\s+|(?<=[^\W\d_]{2}\.)\s+", text)
+    return re.sub(r"\s+", " ", " ".join(p if re.search("[\u0900-\u097f]", p) else indian(p) for p in parts)).strip()
+
+
 def unknown(text: str) -> list[str]:
     return _WORD.findall(indian(text))

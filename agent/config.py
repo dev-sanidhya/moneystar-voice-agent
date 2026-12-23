@@ -14,10 +14,19 @@ PLIVO_HTTP = env("PLIVO_HTTP", "https://api.plivo.com/v1/Account")
 
 VOICES = {"Ritika": "Hiqcy02wuf8a4sCMcdNO", "Meera": "6uWzc4xFj31t4jNJUaED"}  # Koyal female Hindi voices (the script is written for a woman)
 VOICE = env("VOICE", "Ritika")
-PACE = float(env("PACE", "1.15"))
+PACE = float(env("PACE", "1.2"))       # the most Koyal allows (0.7 to 1.2), and the nearest to the reference calls
+SEED = int(env("SEED", "7"))           # Koyal gives a different reading for each seed. 7 reproduces the Ritika samples on plivo.com
 RECORD_LINES = env("RECORD_LINES", "0") == "1"   # 1: record missing lines at start-up (uses Koyal credit). 0: only what is already saved
-LONG_WORDS = 25       # anything longer than this is spoken at the fast pace
-PACES = {"": PACE, "fast": float(env("PACE_FAST", "1.2")), "slow": float(env("PACE_SLOW", "0.92"))}   # Koyal allows 0.7 to 1.2
+LONG_WORDS = 25       # a line or live reply longer than this is always spoken at the fast pace (1.2). Sanidhya's standing rule: keep it
+# rhythm, measured on two reference calls: about 1.7 s of talk, then a clear pause of about 0.4 s; an answer about 1.4 s after the customer stops
+CALM = float(env("CALM", "0.8"))       # how much of Koyal's pitch movement is kept. 1 leaves her as she is
+PAUSE_COMMA_S = (.28, .42)
+PAUSE_STOP_S = (.36, .60)
+MIN_TALK_S = 1.1      # never two pauses closer than this: no stopping after every two words
+SHORT_GAP_S = 0.10    # pauses that are not real breaks, and after a short "Hello sir"
+LINE_GAP_S = (.30, .50)    # between two lines of one turn
+REPLY_GAP_S = tuple(float(x) for x in env("REPLY_GAP", "1.15,1.6").split(","))    # 0,0 answers as fast as possible
+PACES = {"": PACE, "fast": float(env("PACE_FAST", "1.2")), "slow": float(env("PACE_SLOW", "1.0"))}   # fast: long lines, or when the customer is in a hurry. slow: on request
 GEMINI_KEY = env("GEMINI_API_KEY", "")
 # Plivo (Mayna + Koyal) as soon as its token is set. Until then, for testing: Gemini transcription and the Mac's Hindi voice.
 SPEECH = env("SPEECH", "plivo" if PLIVO_TOKEN else "test")
@@ -67,7 +76,7 @@ HOLD_SENTENCE = 0.25    # a finished sentence: people often pause at a comma and
 HOLD_CONSENT = 0.55     # a bare "theek hai" to "WhatsApp bhej doon?": wait in case "...wife se pooch kar" follows
 HOLD_DEFAULT = 0.35
 HOLD_HESITANT = 1.10    # ended on "aur", "matlab", "lekin"...
-FILLER_AFTER = 1.25     # still thinking: say a short "ji sir"
+FILLER_AFTER = 1.8      # still thinking: say a short "ji sir". Answers normally start by 1.6
 SILENCE_S = 6.0
 HOLD_SILENCE_S = 30.0
 MAX_CALL_S = 360

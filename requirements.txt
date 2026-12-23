@@ -1,5 +1,7 @@
 aiohttp>=3.10
 python-dotenv>=1.0
+numpy>=2
+praat-parselmouth>=0.4.5      # calmer pitch (agent/calm.py)
 pytest>=8
 pytest-asyncio>=0.24
 pytest-xdist>=3.6
