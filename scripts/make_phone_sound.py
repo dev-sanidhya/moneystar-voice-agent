@@ -1,11 +1,11 @@
 """Build what the page needs to sound like a real call, from scratch and for free.   python -m scripts.make_phone_sound
-web/handset.wav: her voice through a phone. Tone matched to two reference calls, nothing above 3.7 kHz, and a very short echo, as in a handset.
+web/handset.wav: a phone line around her voice: nothing below 130 Hz or above 3.6 kHz.
 web/room1.wav, room2.wav, room3.wav: the room behind her, in three layers: rumble, far-off murmur, small clicks. They have different lengths and the page
 starts each at a random point, so together they repeat only after about 58 hours."""
 import array, cmath, math, random, subprocess
 from agent import config as C
 
-TONE = [(77, 6.0), (122, 6.0), (173, 5.2), (245, 1.7), (346, -1.1), (490, 0.1), (693, 0.7), (894, -0.7), (1140, -2.2), (1487, -3.3), (1934, -3.0), (2482, -2.0), (3040, -1.3), (3494, -1.4)]     # Hz, dB: what turns Koyal's voice into the tone of the reference calls
+LINE = [(1, -60), (70, -30), (110, -9), (140, 0), (3400, 0), (3650, -12), (3900, -45)]     # Hz, dB: a plain phone line. Her tone itself is set in agent/shape.py
 R, FADE, SIZE = 16000, 2, 1024
 BED_S, MURMUR_S, CLICKS_S = 47, 61, 73                          # primes, so they never line up again
 
@@ -47,7 +47,7 @@ def loop(x, seconds):
 
 def handset():
     rate, taps, rnd = C.OUT_RATE, 961, random.Random(3)
-    pts = [(1, TONE[0][1] - 8)] + TONE + [(3600, TONE[-1][1] - 3), (3900, -60), (rate / 2, -75)]
+    pts = LINE + [(rate / 2, -75)]
     def gain(f):
         for (a, x), (b, y) in zip(pts, pts[1:]):
             if f <= b: return 10 ** ((x + (y - x) * max(0, f - a) / (b - a)) / 20)
@@ -56,12 +56,7 @@ def handset():
     spec = [gain(max(1, k * rate / n)) * cmath.exp(-2j * math.pi * k * mid / n) for k in range(n // 2)]
     ir = [v.real / n for v in fft([z.conjugate() for z in spec + [0j] + [spec[n // 2 - k].conjugate() for k in range(1, n // 2)]])][:taps]
     ir = [v * (.54 - .46 * math.cos(2 * math.pi * i / (taps - 1))) for i, v in enumerate(ir)]
-    m = int(rate * .032); echo = [0 if i < rate * .0015 else rnd.gauss(0, 1) * math.exp(-i / (rate * .008)) for i in range(m)]
-    k = 10 ** (-8 / 20) / sum(v * v for v in echo) ** .5; echo = [v * k for v in echo]; echo[0] = 1
-    out = [0.0] * (taps + m)
-    for i, a in enumerate(ir):
-        for j, b in enumerate(echo): out[i + j] += a * b
-    save("handset.wav", out, rate, .5)                          # the page doubles it again
+    save("handset.wav", ir, rate, .5)                           # the page doubles it again
 
 
 def bed():
