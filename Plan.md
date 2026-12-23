@@ -109,6 +109,12 @@ Reported: loop on "dus lakh", lost context, thrown by "salary slip kyun bhejun",
 - EMI: send it as "E M I". As "EMI" the first letter was only 0.08 s and melted into "monthly". Phoneme spans were slower, with a stray sound. Clips 19 (phone line) and 20 (mobile) have it; add this to `accent.spoken` when building in (lines with EMI then need re-recording).
 - Clips 17 (phone line) and 18 (mobile). To build in: full punctuation, `pause.py`, `middle`, `calmloud`, `soften(loud=.25)`, `unpush`, `tone`, seed 2.
 
+## Sample call for the client, and the same sound live (23 Dec 2026, late night)
+- `recordings/MoneyStar AI Calling Agent - Sample Call.mp3` (1:59, not in git): Sanidhya plays the customer, Neha is the agent's own saved audio, put together with `mix5.py` in `recordings/samples/compare/work/`.
+- After several rounds: voice about -30 dB as in the two Raisin calls, background about 22 dB under it (2 dB lower than Raisin's), a light room echo and a softer edge on her voice.
+- The demo page now has the same sound: `VOICE`, `ROOM`, `LAYERS` in `web/index.html`, and the echo and softness in `web/handset.wav` (`scripts/make_phone_sound.py`). Measured inside the page: within about 1 dB of the recording.
+- On a real phone line the page is not involved: the phone bridge must add the room and set these levels itself.
+
 ## Hearing the customer in noise (23 Dec 2026, night)
 - Demo problem: people in the room were taken for the customer, and earlier her own echo was. `speech.Gate` judged by loudness alone.
 - `agent/ear.py` now asks: is it a voice (Silero), is it her own echo (compared with what is being played), is it the person at the phone (peak level against the room). Without onnxruntime the old Gate still works.
@@ -126,7 +132,7 @@ Reported: loop on "dus lakh", lost context, thrown by "salary slip kyun bhejun",
 - After the first try on localhost Sanidhya heard her voice, tone and accent change after the opening. Cause: the built-in version let lines drift with Koyal, which says questions up to 3 semitones higher, and nothing held brightness or loudness level from line to line. Averages over many lines had hidden it. Now every line is anchored (`MID_HZ`, `BRIGHT_DB`, `LOUD_DB`; phrases may differ by `PHRASE_LIFT`): 3.2 semitones of wander became 0.55. Always compare line by line.
 - Not the cause: her voice itself (same resonance in every line), her speed, the page. Koyal's `continuation` option never took effect in two tries.
 - Possible leftover: the script is full of English words, fresh replies are mostly Hindi, which can sound like a different accent.
-- `web/handset.wav` is now only a plain phone line, so the tone is not corrected twice. Between two lines of a turn there is always a full stop (`LINE_GAP_S`).
+- `web/handset.wav` is a phone line with a light room echo; her tone is set in `agent/shape.py`, so it is not corrected twice. Between two lines of a turn there is always a full stop (`LINE_GAP_S`).
 - Saved: Hinglish lines for "sir". "Ma'am", English and plain Hindi lines are made fresh, with the same sound. After a settings change: `python -m scripts.reshape` (free).
 - Removed: `agent/calm.py`, `scripts/calm_voice.py` (copies in `recordings/samples/compare/work/old_agent/`).
 - Script: the original approved one (`SCRIPT=client`). Speaking style for live replies: `agent/writer.py`.
