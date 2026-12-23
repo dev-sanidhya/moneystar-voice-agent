@@ -3,12 +3,15 @@ Calls run side by side, about a minute and a half in all.   python -m scripts.si
 import array, asyncio, json, math, random, subprocess, sys, tempfile, time
 from pathlib import Path
 import aiohttp
+import numpy as np
 from agent import config as C
 from agent.speech import auth, mac_voice
 
 PHONE = "phone" in sys.argv
 RECORD = "record" in sys.argv   # save what both sides heard to recordings/<name>.mp3
 OFFICE = array.array("h", (C.ROOT / "web" / "office.wav").read_bytes()[44:]) if "office" in sys.argv else None   # our background sound leaking into their microphone
+PLACE = next((a.split("=")[1] for a in sys.argv if a.startswith("in=")), None)          # in=crowd, traffic, fan, nearby or clatter: 10 dB under the customer (in=crowd:6 for 6 dB)
+ECHO = "echo" in sys.argv        # her voice comes back from the customer's loudspeaker, 0.25 s late
 BUDGET = 230  # seconds per call
 F, M = "6uWzc4xFj31t4jNJUaED", "nzWUWk5ShuIYGSosxESk"  # Meera, Ishaan
 # each step: what to say; "@1.5 text" talks over the agent 1.5 s into her line
@@ -86,7 +89,11 @@ async def call(h, name):
     if PHONE: audio = [phone_line(a) for a in audio]
     ev, out, lat, heard = asyncio.Queue(), bytearray(), [], []
     async with h.ws_connect(f"ws://localhost:{C.PORT}/call?phone=9{random.randint(10**8, 10**9 - 1)}&title={'maam' if voice == F else 'sir'}") as ws:
-        live, tape = True, Tape()
+        live, tape, spk = True, Tape(), {"pcm": bytearray(), "t0": 0.0, "seq": 0}
+        noise = None
+        if PLACE:
+            from scripts.check_noise import KINDS, rms
+            kind, _, db = PLACE.partition(":"); z = KINDS[kind](16000 * 60, np.random.default_rng(4)); noise = (z * 1800 * 10 ** (-float(db or 10) / 20) / rms(z[np.abs(z) > 0])).astype("<i2")
 
         async def mic():
             nxt, k = time.perf_counter(), 0
@@ -96,6 +103,13 @@ async def call(h, name):
                 if OFFICE:
                     o = OFFICE[k:k + 320]; k = (k + 320) % (len(OFFICE) - 320)
                     c = array.array("h", (max(-32767, min(32767, x + y // 3)) for x, y in zip(array.array("h", c), o))).tobytes()
+                if PLACE or ECHO:
+                    x = np.frombuffer(c, "<i2").astype(float)
+                    if noise is not None: x += np.take(noise, np.arange(k, k + 320), mode="wrap"); k += 320
+                    if ECHO and spk["t0"]:
+                        i = int((time.perf_counter() - spk["t0"] - .25) * 24000)
+                        if 0 <= i: e = np.frombuffer(bytes(spk["pcm"][2 * i:2 * (i + 480)]), "<i2"); x += .35 * np.interp(np.arange(320) * 1.5, np.arange(480), e) if len(e) == 480 else 0
+                    c = np.clip(x, -32000, 32000).astype("<i2").tobytes()
                 await ws.send_bytes(c); nxt += 0.02
                 await asyncio.sleep(max(0, nxt - time.perf_counter()))
 
@@ -108,7 +122,8 @@ async def call(h, name):
                 if m.type == aiohttp.WSMsgType.BINARY:
                     if RECORD: tape.play(m.data[4:])
                     if int.from_bytes(m.data[:4], "little") == seq:
-                        if not got: t0 = time.perf_counter(); await ev.put(("talking", seq))
+                        if not got: t0 = time.perf_counter(); spk.update(pcm=bytearray(), t0=t0); await ev.put(("talking", seq))
+                        spk["pcm"] += m.data[4:]
                         got += len(m.data) - 4
                 elif m.type == aiohttp.WSMsgType.TEXT:
                     d = json.loads(m.data)
@@ -117,7 +132,7 @@ async def call(h, name):
                         seq, got = d["seq"], 0
                     elif d["t"] == "end_of_turn": timer = asyncio.create_task(played(seq, max(0, got / 48000 - (time.perf_counter() - t0))))
                     elif d["t"] == "clear":
-                        tape.clear()
+                        tape.clear(); spk["t0"] = 0.0
                         if timer: timer.cancel()
                     elif d["t"] == "latency": lat.append(d["ms"])
                     elif d["t"] == "heard" and d["final"]: heard.append(d["text"])
@@ -144,7 +159,7 @@ async def call(h, name):
 
 
 async def main():
-    names = [a for a in sys.argv[1:] if a not in ("phone", "record", "office")] or list(CALLS)
+    names = [a for a in sys.argv[1:] if a not in ("phone", "record", "office", "echo") and not a.startswith("in=")] or list(CALLS)
     async with aiohttp.ClientSession() as h:
         res = await asyncio.gather(*(call(h, n) for n in names), return_exceptions=True)
     every = []
