@@ -156,12 +156,12 @@ let ws,ctxIn,ctxOut,mic,out,an,anOut,room,live,lastA,seqNow=0,playing=false,raf,
 let got=0,from=0,said='';                                    // samples received, where this reply starts, its text: used to time the caption
 // She sounds as if she is on a phone, not in the room. handset.wav is the sound of the phone itself, room1 to 3 are the room behind her (scripts/make_phone_sound.py),
 // all shaped to two reference calls. For this page only: on a real call the phone network does the first part
-const VOICE=.72,ROOM=.8;
+const VOICE=.385,ROOM=.446,LAYERS=[1,.8,.5];      // volumes of the client's sample call: voice about -30 dB, as in two reference calls, and the room about 22 dB under it
 async function phone(ctx,src,gain=VOICE){const g=ctx.createGain(),b=await handset;g.gain.value=gain*(b?2:1);
  if(!b)return src.connect(g);const c=ctx.createConvolver();c.normalize=false;c.buffer=await ctx.decodeAudioData(b.slice(0));return src.connect(c).connect(g)}
 // three layers of different lengths, each from a random point and slowly drifting in level: no two calls, and no two minutes, are the same
-async function roomSound(ctx,to){for(const p of rooms){const b=await p;if(!b)continue;const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=await ctx.decodeAudioData(b.slice(0));s.loop=true;s.connect(g).connect(to);
- let t=ctx.currentTime;g.gain.setValueAtTime(1,t);for(let i=0;i<120;i++){t+=2+Math.random()*7;g.gain.linearRampToValueAtTime(.75+Math.random()*.5,t)}s.start(0,Math.random()*s.buffer.duration)}}
+async function roomSound(ctx,to){for(const[k,p]of rooms.entries()){const b=await p,L=LAYERS[k];if(!b)continue;const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=await ctx.decodeAudioData(b.slice(0));s.loop=true;s.connect(g).connect(to);
+ let t=ctx.currentTime;g.gain.setValueAtTime(L,t);for(let i=0;i<120;i++){t+=2+Math.random()*7;g.gain.linearRampToValueAtTime(L*(.75+Math.random()*.5),t)}s.start(0,Math.random()*s.buffer.duration)}}
 const officeOn=()=>$('amb').getAttribute('aria-pressed')==='true';
 async function ambience(){room=ctxOut.createGain();room.connect(ctxOut.destination);room.gain.setValueAtTime(0,ctxOut.currentTime);room.gain.linearRampToValueAtTime(officeOn()?ROOM:0,ctxOut.currentTime+.6);await roomSound(ctxOut,room)}
 $('amb').onclick=()=>{$('amb').setAttribute('aria-pressed',!officeOn());if(room&&ctxIn)room.gain.setTargetAtTime(officeOn()?ROOM:0,ctxOut.currentTime,.15)};

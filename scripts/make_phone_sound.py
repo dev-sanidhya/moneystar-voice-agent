@@ -1,5 +1,5 @@
 """Build what the page needs to sound like a real call, from scratch and for free.   python -m scripts.make_phone_sound
-web/handset.wav: a phone line around her voice: nothing below 130 Hz or above 3.6 kHz.
+web/handset.wav: a phone line and a small office around her voice: nothing below 130 Hz or above 3.6 kHz.
 web/room1.wav, room2.wav, room3.wav: the room behind her, in three layers: rumble, far-off murmur, small clicks. They have different lengths and the page
 starts each at a random point, so together they repeat only after about 58 hours."""
 import array, cmath, math, random, subprocess
@@ -56,7 +56,13 @@ def handset():
     spec = [gain(max(1, k * rate / n)) * cmath.exp(-2j * math.pi * k * mid / n) for k in range(n // 2)]
     ir = [v.real / n for v in fft([z.conjugate() for z in spec + [0j] + [spec[n // 2 - k].conjugate() for k in range(1, n // 2)]])][:taps]
     ir = [v * (.54 - .46 * math.cos(2 * math.pi * i / (taps - 1))) for i, v in enumerate(ir)]
-    save("handset.wav", ir, rate, .5)                           # the page doubles it again
+    # the room around her: a short, quiet echo and a softer edge, so she sits in the background instead of on top of it. Same recipe as the client's sample call
+    import numpy as np
+    from scipy.signal import butter, fftconvolve, sosfiltfilt
+    g, m = np.random.default_rng(5), int(.16 * rate); echo = g.normal(size=m) * np.exp(-np.arange(m) / (.035 * rate)); echo[:int(.006 * rate)] = 0
+    echo = sosfiltfilt(butter(2, [250, 2600], "band", fs=rate, output="sos"), echo); echo *= .2 / np.linalg.norm(echo); echo[0] += 1
+    x = fftconvolve(np.array(ir), echo); x = .65 * x + .35 * sosfiltfilt(butter(1, 2600, "low", fs=rate, output="sos"), x)
+    save("handset.wav", x, rate, .5)                            # the page doubles it again
 
 
 def bed():
