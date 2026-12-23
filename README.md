@@ -20,7 +20,7 @@ Fresh setup: `uv venv -p 3.13 .venv && uv pip install -p .venv/bin/python -r req
 - `agent/dialogue.py` still decides where the call goes, what is sent and when it ends.
 - Every sentence is checked before it is spoken: real figures only, no promises, no OTP requests, nothing she has already said. If none survive, or the model takes over 2.8 s, the approved recorded line plays.
 - Gemini Flash-Lite answers first; if it is slow, Qwen on Groq and others are asked too. `LLM_SPEAKS=0` goes back to approved lines only.
-- Anything over 25 words is spoken at 1.2x, shorter replies at 1.15x.
+- She speaks at 1.2 throughout, with pauses only at real breaks, set by `Rhythm` in `agent/speech.py` and the rhythm settings in `agent/config.py`. She answers 1.15 to 1.6 s after the customer stops (`REPLY_GAP=0,0` for as fast as possible).
 - Thinking starts on partial words, before the final transcript. If the customer goes on, it is thrown away and the two halves are joined.
 
 ## How she holds a conversation
@@ -29,9 +29,11 @@ Fresh setup: `uv venv -p 3.13 .venv && uv pip install -p .venv/bin/python -r req
 - **Remembers:** the model gets the last 12 turns and every fact so far. "Abhi toh bataya" makes her look it up, apologise and move on.
 - **Never loops:** no question is asked more than twice, and the second time it's in other words. "Dus lakh" gets one check (a month or a year?), then she moves on.
 - **Handles objections:** "salary slip kyun bhejun" gets a reason, and a second refusal gets the form that needs no slip. Rudeness is met calmly; a customer who stays annoyed is offered the way out. Only real swearing ends the call.
-- **Follows instructions:** "jaldi batao" means shorter lines and faster speech for the rest of the call, "dheere" slows down, and Hindi or English switches at once, both ways.
-- **Sounds Indian in English:** the voice is given English words in Devanagari (`agent/accent.py`). The screen keeps normal spelling.
-- **Office sound:** `web/office.wav` loops quietly in the browser through the call. It can be turned off on the page.
+- **Follows instructions:** "jaldi batao" means shorter lines for the rest of the call, "dheere" slows down, and Hindi or English switches at once, both ways.
+- **Sounds Indian in English:** a sentence that is all English goes to the voice in Devanagari (`agent/accent.py`). English words inside Hindi stay in Latin letters, as in Plivo's own samples.
+- **Sounds like Plivo's own samples:** same spelling and seed (`SEED=7`) as the Ritika recordings on plivo.com.
+- **Sounds like a phone call:** the page plays her through `web/handset.wav` (a phone's tone and tiny echo) with a room behind her: three layers of different lengths that repeat only after about 58 hours. Both come from `scripts/make_phone_sound.py`. The background can be turned off. On a real call the network does the phone part.
+- **Calmer pitch:** her ups and downs are cut to 80% (`CALM`, `agent/calm.py`), phrase by phrase in live replies. Saved lines need `python -m scripts.calm_voice` after new ones are recorded.
 
 ## Guardrails (in code, not in the prompt)
 
@@ -62,7 +64,7 @@ Fresh setup: `uv venv -p 3.13 .venv && uv pip install -p .venv/bin/python -r req
 
 ## Test
 
-    .venv/bin/python -m pytest -q -n 6           # 520 offline tests, about 20 s (20,000 random conversations included)
+    .venv/bin/python -m pytest -q -n 6           # 525 offline tests, about 20 s (20,000 random conversations included)
     .venv/bin/python -m scripts.personas         # 26 improvising customers played by an LLM; also takes A, B, C or names
     .venv/bin/python -m scripts.check_accuracy   # 50 customer replies; add `fresh` for 25 more, `rules` for no LLM
     .venv/bin/python -m scripts.check_hearing    # speech recognition accuracy and delay
@@ -71,6 +73,8 @@ Fresh setup: `uv venv -p 3.13 .venv && uv pip install -p .venv/bin/python -r req
     .venv/bin/python -m scripts.simulate         # spoken calls (server must be running); add `phone` for a noisy 8 kHz line, `office` for background sound
     .venv/bin/python -m scripts.check_routing    # 88 tricky sentences: script or model? free, no network
     .venv/bin/python -m scripts.talk friend      # a long text conversation with the real model; also rude, english
+    .venv/bin/python -m scripts.make_office      # rebuild the office sound from recordings/, free
+    .venv/bin/python -m scripts.make_phone_sound  # rebuild the phone and room sound, free
     .venv/bin/python -m scripts.many_calls 30    # 30 calls at once with fake services
 
 `python -m scripts.show_call 3` prints the last three calls. Settings (`VOICE=Ritika|Meera`, `PACE`, `PACE_FAST`, `PORT`, model names) are in `agent/config.py`. Each call is logged in `calls/`, with latency and cost.

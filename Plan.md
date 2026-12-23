@@ -29,7 +29,7 @@ Reported: loop on "dus lakh", lost context, thrown by "salary slip kyun bhejun",
 - Long parts (over 25 words) always at 1.2x.
 - Free quotas can't carry this for real use: Groq gives 100 requests a day per model, and one call needs about 10 to 15. Buy OpenAI credit before the demo.
 - 23 Dec: page redesigned with Aperture branding (web/index.html, web/aperture.png; colours and fonts from aperture-edifice-demo). The mark is Neha: gold when she speaks, white when she listens. Captions follow her voice one sentence at a time; the full transcript is in a tab. The socket protocol did not change.
-- 23 Dec: echo and noise handling. Gate.bar (while she speaks a sound must beat her echo by 2.5 times and last 0.12 s), resume from the cut line, steady volume, sound complaints repeat the line, the model is told what was not heard. Each call log now has `mic` levels: check them first if it happens again.
+- 23 Dec: echo and noise handling. Echo confirmed by a real call (she said "Sir, aapki", the recogniser heard it back): the bar is much higher for her first 4 s of speech, her own words in a row are ignored, and scraps over the greeting do not stop her. Gate.bar (while she speaks a sound must beat her echo by 2.5 times and last 0.12 s), resume from the cut line, steady volume, sound complaints repeat the line, the model is told what was not heard. Each call log now has `mic` levels: check them first if it happens again.
 - Office sound plays in the browser. Mayna turned even faint murmur into words, so agent/speech.py Gate only passes audio at speaking level. This also helps in a noisy demo room.
 - The friend's call itself was not in calls/, so the failures were rebuilt from the description (tests/test_live_call.py).
 
@@ -60,3 +60,21 @@ Reported: loop on "dus lakh", lost context, thrown by "salary slip kyun bhejun",
 3. MoneyStar confirms the product answers and approves SCRIPT_CHANGES.md, including the English lines, and confirms it may use Bajaj's name.
 4. Pilot: ConVox SIP bridge, RM transfer, real WhatsApp sending, server in AWS Mumbai, Plivo auto-recharge and low-balance alert, shared do-not-call list with ConVox, monitoring.
 - Private repo: github.com/dev-sanidhya/moneystar-voice-agent (main), pushed as dev-sanidhya.
+
+## Load test (23 Dec 2026)
+- Real server process against fake speech and model services: 100 calls at once with every reply live all finished, replies about 0.8 s, under half of one Mac core.
+- Found and fixed: a cap of 100 outside connections made replies queue at volume. `agent/server.py` now has no cap.
+- Not tested: real provider limits, the phone bridge, call recording, a cloud server.
+
+## Voice (23 Dec 2026)
+- Koyal, Ritika, seed 7, pace 1.2. English words stay in Latin letters inside Hindi; all-English sentences are respelt for the Indian accent (`agent/accent.py`).
+- Pauses only at real breaks, about 0.45 s, never closer than 1.1 s (`Rhythm` in `agent/speech.py`). Anything over 25 words is always at 1.2, whatever the base pace.
+- Pitch movement cut to 80% (`agent/calm.py`), in saved and live lines. A live line starts in about 0.65 s.
+- She answers 1.15 to 1.6 s after the customer stops. Live replies are 1 or 2 sentences, about 25 words.
+- The page adds the phone's tone (`web/handset.wav`) and a room behind her in three layers that do not repeat (`scripts/make_phone_sound.py`). On a real call the network does the phone part, so the phone bridge must not add it.
+- Tried and dropped: added breaths, telephone coding, extra muffling, synthetic wind noise. Each made her sound less natural.
+- Recorded: Hinglish lines for "sir". "Ma'am", plain Hindi and English are made live.
+
+## Next
+- Phone bridge (8 kHz), a higher `MAX_CALLS`, monitoring and balance alerts, provider limits in writing, then the load test on the real server.
+- Shorter spoken wording for the long script lines, once approved.
