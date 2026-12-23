@@ -5,6 +5,7 @@ import random, array, asyncio, base64, hashlib, json, tempfile, time, uuid, wave
 from urllib.parse import urlencode
 import aiohttp
 from . import config as C
+from . import ear as E
 from .accent import spoken
 from .shape import STOP, gap, ready, shape
 from .script import DIGITS, DIGITS_EN, STATIC, STATIC_EN, STATIC_HI, render
@@ -43,7 +44,7 @@ class Pause:
 
 
 class Gate:
-    """Only the person at the microphone reaches the recogniser. Mayna turns even a faint murmur (our office sound, people across
+    """The simpler filter, by loudness alone, for when onnxruntime is missing (agent/ear.py does this properly). Mayna turns even a faint murmur (our office sound, people across
     the room) into words, however quiet, so anything well below speaking level is sent as silence. Audio runs 0.1 s late, to keep the
     soft start of a word. That costs no reply time: we wait 0.25 s of silence before asking for the text anyway."""
     LATE_S, HANG_S, SETTLE_S = 0.1, 0.6, 4.0
@@ -103,7 +104,8 @@ class PlivoSTT:
         self.q: asyncio.Queue = asyncio.Queue(maxsize=250)  # about 5 s of audio while reconnecting
         self.closed = False
         self.playing = lambda: False         # the call sets this: is she speaking right now?
-        self.gate: Gate | None = None
+        self.sound = None                    # and this: her voice at this moment, so its echo can be told apart
+        self.gate: Gate | E.Ear | None = None
         self.ready = asyncio.Event()
         self.clock: list[tuple[float, float]] = []  # (audio seconds sent, wall time), for true latency
         self.secs = 0.0
@@ -182,20 +184,21 @@ class PlivoSTT:
         self.secs += n
 
     async def _send(self, ws):
-        ear, gate = Pause(), Gate(lambda: self.playing())
-        self.gate = gate
+        if E.ready(): self.gate, ear = E.Ear(lambda: self.playing(), lambda n: self.sound(n) if self.sound else None), None
+        else: self.gate, ear = Gate(lambda: self.playing()), Pause()
         while True:
             pcm, w = await self._next()
             if pcm is None:
                 await ws.send_str('{"type":"CloseStream"}'); return
-            for b, bw in gate(pcm, w):
+            if ear is None: frames, events = self.gate(pcm, w)
+            else: frames = self.gate(pcm, w); events = []
+            for b, bw in frames:
                 self._track(b, bw)
                 await ws.send_bytes(b)
-            e = ear.hear(pcm if gate.open_for > 0 else bytes(len(pcm)), self.secs)      # what the gate rejects is not somebody talking
-            if e == "start": await self.on("SpeechStarted", {})
-            elif e == "stop":
-                await ws.send_str('{"type":"Finalize"}')
-                await self.on("SpeechStopped", {})
+            if ear and (e := ear.hear(pcm if self.gate.open_for > 0 else bytes(len(pcm)), self.secs)): events.append(e)      # what the gate rejects is not somebody talking
+            for e in events:
+                if e == "stop": await ws.send_str('{"type":"Finalize"}')
+                await self.on("SpeechStarted" if e == "start" else "SpeechStopped", {})
 
     def close(self):
         """Close at once: Mayna bills every connected second, silence included."""

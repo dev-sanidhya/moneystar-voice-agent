@@ -3,6 +3,7 @@ python-dotenv>=1.0
 numpy>=2
 praat-parselmouth>=0.4.5      # her pauses, tune and stress (agent/shape.py)
 scipy>=1.14
+onnxruntime>=1.20         # telling the customer from the background (agent/ear.py)
 pytest>=8
 pytest-asyncio>=0.24
 pytest-xdist>=3.6

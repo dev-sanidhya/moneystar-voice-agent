@@ -3,6 +3,7 @@ from __future__ import annotations
 import random, asyncio, copy, json, re, time, uuid
 from collections import Counter
 from datetime import datetime
+import numpy as np
 from . import config as C, numbers as N
 from .dialogue import AGAIN, RE_ASK, Dialogue, Turn
 from . import writer as W
@@ -24,6 +25,7 @@ class Call:
         self.dlg = Dialogue(title, phone)
         self.stt = STT(http, self.on_stt, self.log)
         self.stt.playing = lambda: self.speaking
+        self.stt.sound = self.sounding
         self.marks: list[int] = []           # where each recorded line starts in the audio
         self.cut: list | None = None         # the lines she never got to say when something cut her off
         self.t0 = time.perf_counter()
@@ -35,6 +37,7 @@ class Call:
         self.speaking = False
         self.speak_task: asyncio.Task | None = None
         self.sent_bytes = 0
+        self.now_pcm = bytearray()           # her voice in this reply, so that its echo can be told from the customer
         self.play_start = 0.0
         self.now_text = ""
         self.pace = ""
@@ -77,6 +80,13 @@ class Call:
             self.stt.close()
             self.done.set()
 
+    def sounding(self, n: int):
+        """The n samples (16 kHz) of her voice that the customer's speaker is playing right now. None: she is silent."""
+        if not self.speaking or not self.play_start: return None
+        i, k = int((time.perf_counter() - self.play_start) * C.OUT_RATE), n * 3 // 2
+        a = np.frombuffer(bytes(self.now_pcm[2 * i:2 * (i + k)]), "<i2").astype(float)
+        return np.interp(np.arange(n) * 1.5, np.arange(k), a) if len(a) == k else None
+
     def remaining(self) -> float:
         """Seconds of agent audio the customer has not heard yet."""
         if not self.speaking: return 0.0
@@ -97,7 +107,7 @@ class Call:
             return
         self.seq += 1
         self.marks, self.cut = [], None
-        self.speaking, self.sent_bytes, self.play_start = True, 0, 0.0
+        self.speaking, self.sent_bytes, self.play_start, self.now_pcm = True, 0, 0.0, bytearray()
         self.end_after = bool(turn.end)
         if turn.end: self.outcome = turn.end
         live = turn.lines[0][1].get("say") if turn.lines[0][0] == "live" else None
@@ -124,6 +134,7 @@ class Call:
         for i in range(0, len(pcm), 48000):
             await self.ws.send_bytes(head + pcm[i:i + 48000])
         self.sent_bytes += len(pcm)
+        if seq == self.seq: self.now_pcm += pcm
 
     async def _speak_live(self, seq: int, say, opt: dict, speech_end, rec):
         """Speak the model's reply sentence by sentence while it is still being written."""
