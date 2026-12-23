@@ -59,22 +59,86 @@ Reported: loop on "dus lakh", lost context, thrown by "salary slip kyun bhejun",
 2. check_hearing, check_accuracy openai, personas, simulate, simulate phone. Then a real microphone call and listen to every line.
 3. MoneyStar confirms the product answers and approves SCRIPT_CHANGES.md, including the English lines, and confirms it may use Bajaj's name.
 4. Pilot: ConVox SIP bridge, RM transfer, real WhatsApp sending, server in AWS Mumbai, Plivo auto-recharge and low-balance alert, shared do-not-call list with ConVox, monitoring.
-- Private repo: github.com/dev-sanidhya/moneystar-voice-agent (main), pushed as dev-sanidhya.
+- Repo (public): github.com/dev-sanidhya/moneystar-voice-agent (main), pushed as dev-sanidhya.
 
 ## Load test (23 Dec 2026)
 - Real server process against fake speech and model services: 100 calls at once with every reply live all finished, replies about 0.8 s, under half of one Mac core.
 - Found and fixed: a cap of 100 outside connections made replies queue at volume. `agent/server.py` now has no cap.
 - Not tested: real provider limits, the phone bridge, call recording, a cloud server.
 
-## Voice (23 Dec 2026)
-- Koyal, Ritika, seed 7, pace 1.2. English words stay in Latin letters inside Hindi; all-English sentences are respelt for the Indian accent (`agent/accent.py`).
-- Pauses only at real breaks, about 0.45 s, never closer than 1.1 s (`Rhythm` in `agent/speech.py`). Anything over 25 words is always at 1.2, whatever the base pace.
-- Pitch movement cut to 80% (`agent/calm.py`), in saved and live lines. A live line starts in about 0.65 s.
-- She answers 1.15 to 1.6 s after the customer stops. Live replies are 1 or 2 sentences, about 25 words.
-- The page adds the phone's tone (`web/handset.wav`) and a room behind her in three layers that do not repeat (`scripts/make_phone_sound.py`). On a real call the network does the phone part, so the phone bridge must not add it.
-- Tried and dropped: added breaths, telephone coding, extra muffling, synthetic wind noise. Each made her sound less natural.
-- Recorded: Hinglish lines for "sir". "Ma'am", plain Hindi and English are made live.
+## Voice diagnosis (23 Dec 2026, late evening): measured, nothing in the agent changed yet
+- Reference is Raisin (two calls, agent channel only, measured on this Mac). 90% pitch range: Raisin 8.1 and 9.5 semitones, untouched Koyal 12.0, ours today 3.8.
+- Untouched Koyal is sing-song: nearly every phrase falls about 6 semitones the same way (tune similarity 0.43; Raisin 0.07 to 0.15).
+- `agent/calm.py` over-corrects: `TUNE=0` and `WORDS=.65` leave under half of Raisin's movement. That is the robotic part.
+- Candidate fix: take out 60% of the shared fall, keep 80% of the rest, centre on 243 Hz. Gives range 8.3, similarity 0.12. Not yet judged by ear, not built for live lines.
+- Koyal has no expressiveness control (pace, volume, seed only) and two Hindi female voices. Processing cannot move a stress that Koyal put on the wrong word.
+- Clips: `recordings/samples/compare/`. If the gentle fix fails by ear, stop tuning Koyal and test Sarvam bulbul:v4-flash (`aparna_hi_customer`), Rs 20 per 10,000 characters against Koyal's Rs 6.50.
+
+### Round 2, same evening (samples only, the agent is unchanged)
+- Sanidhya: the gentle fix is a little better, still a little sing-song. Aim: a big jump in naturalness that Sanidhya confirms by ear.
+- Found by comparing curves: Raisin keeps the body of a phrase easy (about 6 semitones, almost no slope) and flicks up about 9 semitones in the last 0.3 s, on 85% of phrases. Koyal does the reverse. Koyal also gets louder whenever the pitch goes up (link 0.3, Raisin -0.1), which is heard as stress.
+- New processor (`talk.py`, kept in the untracked folder `recordings/samples/compare/work/`): easy body, big stresses kept and small ones shrunk, end flick, loudness freed from pitch.
+- Text sent without full stops and commas gives a better reading. Sending pieces as questions is worse. Script lines can use the best of 24 seeds (score picked, then check the words).
+- Distance to Raisin (1.0 = as near as Raisin's own pieces are to each other), on lines not used for tuning: Koyal 2.56, gentle fix 1.28, new 1.06. A score under 1 means nothing more; only listening decides.
+- Koyal credit used: about Rs 13.
+
+### Round 3: round 2 rejected
+- Sanidhya: clip 5 was far worse than clip 3, as if several sentences were one. Cause: full stops and commas were removed from the text, and the score did not check sentence breaks. Do not send unpunctuated text and do not use the end flick or `talk.py`. Never judge by the score alone.
+- Base is clip 3 (`middle.py`: 60% of the shared fall out, 80% of the rest kept), one change at a time, every sentence break checked. Clips 9 and 10 use the original script.
+
+### Round 4: clip 10 is the right direction ("40 to 50% there"), clip 9 rejected
+- The only difference between 9 and 10 is that high words no longer get louder, so loudness is what is heard as emphasis.
+- Measured: clip 10 still stressed a syllable about every 1.2 s, very evenly, 3.5 to 4.4 dB above its neighbours (Raisin 2.3 to 2.8, uneven).
+- `soften.py` (in `recordings/samples/compare/work/`): lowers the loudness of falsely stressed syllables only, keeps one in three, shortens the drawn-out ones. Pitch range stays at 8.1 semitones. Clip 11 leaves pitch alone; clip 12 is stronger and lowers pitch slightly on those syllables. Not in the agent yet.
+- Sanidhya: clip 11's setup is good. Clip 13 is the same with her voice 3 dB lower, background unchanged. Next: build it into the agent once confirmed.
+- Introduction is now "मैं नेहा बोल रही हूँ, MoneyStar से, Bajaj Finserv के ... behalf पर।" with a guaranteed stop after her name (`accent.INTRO`, `Rhythm` in `agent/speech.py`). `accent.commas()` used to drop that comma. New wording needs MoneyStar's approval.
+- "अच्छा, great sir!" in `ask_company` still has no stop in the saved line; fixed in the clips only.
+
+### Round 5: calmer, less clear, Indian accent (samples only)
+- Sanidhya on clips 11 to 13: flat yet overexcited, far too clear, and an accent. "Lower her volume" meant less excitement, not less loudness, so clip 13 is dropped. Aim: a normal customer care voice like the healthcare Raisin calls.
+- Measured: ours was 3 to 4 dB stronger at 1 to 2.6 kHz, and about 6 dB sharper in its sharpest moments. Clip 11 had also evened loudness too far.
+- `relax.py`: holds back sharp moments, matches the tone to Raisin, less loudness evening (`loud=.25`), room sound from `web/room1` to `room3` 20 dB below her. Clip 14 is an ordinary line, clip 15 adds mobile call compression (about 11 kbps Opus).
+- Accent: English words inside Hindi go to Koyal in Devanagari again (`accent.indian`). Clip 16 plays the same line both ways. This reverses the 23 Dec choice of Latin letters. Seed 2 used.
+- On a real phone call the network adds its own line sound: do not add clip 15's compression there.
+
+### Round 6: voice of clips 14 and 15 approved, pauses rebuilt (samples only)
+- Sanidhya: clips 14 and 15 sound good. Keep that tone. English words must be spoken as English: send them in Latin letters, never in Devanagari (reverses round 5).
+- Cause of the bad pauses: `accent.commas()` removed commas and `Rhythm` guessed pauses from silence length. With full punctuation Koyal's own pauses are right (about 0.5 s at full stops, 0.3 s at commas).
+- `pause.py`: uses Koyal's word timings (realtime API, `timestamps`) to set each pause by its punctuation and close stray mid-phrase gaps. Long clauses get a comma in the spoken text at a natural breath point.
+- Raisin: real pauses 0.35 to 0.5 s, about every 2 s. It probably has soft breaths (sound in 70% of pauses, against 35 to 50% in plain background). Breath sounds are not added.
+- EMI: send it as "E M I". As "EMI" the first letter was only 0.08 s and melted into "monthly". Phoneme spans were slower, with a stray sound. Clips 19 (phone line) and 20 (mobile) have it; add this to `accent.spoken` when building in (lines with EMI then need re-recording).
+- Clips 17 (phone line) and 18 (mobile). To build in: full punctuation, `pause.py`, `middle`, `calmloud`, `soften(loud=.25)`, `unpush`, `tone`, seed 2.
+
+## Voice (23 Dec 2026, night): built into the agent
+- One path for everything (`Line` in `agent/speech.py`, `agent/shape.py`): saved lines and fresh replies get the same steps with fixed settings from `agent/config.py`, nothing fitted to particular lines. Order: pauses by punctuation from Koyal's word times, part of the shared fall removed, loudness freed from pitch, false stress lowered, sharp moments held back.
+- Koyal over its realtime socket, Ritika, seed 2, pace 1.2, full punctuation, English in English letters, EMI as "E M I", one breath in stretches over 12 words (`agent/accent.py`). If the socket fails it falls back to plain HTTP, without word times.
+- Fresh replies: first sound 0.4 to 0.8 s, no stalls, mostly inside the 1.15 to 1.6 s human reply gap.
+- Measured through the page: saved, other and brand-new lines all match approved clip 19 (pitch 237 to 240 Hz, range 7.6 to 7.8 semitones).
+- After the first try on localhost Sanidhya heard her voice, tone and accent change after the opening. Cause: the built-in version let lines drift with Koyal, which says questions up to 3 semitones higher, and nothing held brightness or loudness level from line to line. Averages over many lines had hidden it. Now every line is anchored (`MID_HZ`, `BRIGHT_DB`, `LOUD_DB`; phrases may differ by `PHRASE_LIFT`): 3.2 semitones of wander became 0.55. Always compare line by line.
+- Not the cause: her voice itself (same resonance in every line), her speed, the page. Koyal's `continuation` option never took effect in two tries.
+- Possible leftover: the script is full of English words, fresh replies are mostly Hindi, which can sound like a different accent.
+- `web/handset.wav` is now only a plain phone line, so the tone is not corrected twice. Between two lines of a turn there is always a full stop (`LINE_GAP_S`).
+- Saved: Hinglish lines for "sir". "Ma'am", English and plain Hindi lines are made fresh, with the same sound. After a settings change: `python -m scripts.reshape` (free).
+- Removed: `agent/calm.py`, `scripts/calm_voice.py` (copies in `recordings/samples/compare/work/old_agent/`).
+- Script: the original approved one (`SCRIPT=client`). Speaking style for live replies: `agent/writer.py`.
+- She answers 1.15 to 1.6 s after the customer stops. The page adds the phone line and a room behind her; on a real call the network does the phone part.
+- Tried and dropped: unpunctuated text, upward flicks at phrase ends, Devanagari English, flattening the tune, added breaths.
 
 ## Next
 - Phone bridge (8 kHz), a higher `MAX_CALLS`, monitoring and balance alerts, provider limits in writing, then the load test on the real server.
 - Shorter spoken wording for the long script lines, once approved.
+
+## Free real-phone test (researched 23 Dec 2026, not built)
+- Goal: ring an Indian number with the agent at no extra telephony cost.
+- Recommended: Mac Phone app dials through Sanidhya's iPhone; two BlackHole virtual devices carry the audio; a small bridge script joins them to the existing `/call` socket (16 kHz in, 24 kHz out, no handset sound or room filter). No agent changes.
+- Untested: whether macOS lets BlackHole carry call audio. Check that first, before writing the bridge.
+- Plivo and Twilio trials are not a free route: Plivo docs need approved business KYC and a Plivo number for India; Twilio trials reach verified numbers only.
+- Test only on own or consenting numbers. Loan telemarketing from a personal SIM breaks TRAI rules; the pilot goes through ConVox.
+
+## Real telephony route (researched 23 Dec 2026, not built)
+- Sanidhya wants proper telephony, not the iPhone and BlackHole bridge. That route is dropped.
+- Recommended: Plivo India number with bidirectional audio streaming to a new adapter on this server. No Asterisk needed. L16 16 kHz matches our input rate.
+- Individual KYC needs only Aadhaar through DigiLocker; fixed-line (022/080) review is typically 5 minutes. Number Rs 200/month, calls Rs 0.38/min, Rs 1,000 sign-up credit (not confirmed that credit can pay rent).
+- Needs an India data region account (cannot be changed after signup). Both call legs must stay in India.
+- Fixed-line numbers allow service and transactional calls only. MoneyStar sales calls need a 140 number with business KYC, or their ConVox SIP trunk.
+- Sources: plivo.com/docs/numbers/rent-india-numbers, plivo.com/docs/voice/concepts/india-calling, plivo.com/voice/pricing/in/

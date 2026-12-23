@@ -30,10 +30,11 @@ Fresh setup: `uv venv -p 3.13 .venv && uv pip install -p .venv/bin/python -r req
 - **Never loops:** no question is asked more than twice, and the second time it's in other words. "Dus lakh" gets one check (a month or a year?), then she moves on.
 - **Handles objections:** "salary slip kyun bhejun" gets a reason, and a second refusal gets the form that needs no slip. Rudeness is met calmly; a customer who stays annoyed is offered the way out. Only real swearing ends the call.
 - **Follows instructions:** "jaldi batao" means shorter lines for the rest of the call, "dheere" slows down, and Hindi or English switches at once, both ways.
-- **Sounds Indian in English:** a sentence that is all English goes to the voice in Devanagari (`agent/accent.py`). English words inside Hindi stay in Latin letters, as in Plivo's own samples.
+- **English words:** sent in English letters, with full punctuation. EMI goes as "E M I". Long stretches get one breath at a natural place (`agent/accent.py`).
 - **Sounds like Plivo's own samples:** same spelling and seed (`SEED=7`) as the Ritika recordings on plivo.com.
 - **Sounds like a phone call:** the page plays her through `web/handset.wav` (a phone's tone and tiny echo) with a room behind her: three layers of different lengths that repeat only after about 58 hours. Both come from `scripts/make_phone_sound.py`. The background can be turned off. On a real call the network does the phone part.
-- **Calmer pitch:** her ups and downs are cut to 80% (`CALM`, `agent/calm.py`), phrase by phrase in live replies. Saved lines need `python -m scripts.calm_voice` after new ones are recorded.
+- **Two scripts:** `SCRIPT=client` (default, the original approved wording) or `SCRIPT=relaxed` (test wording in `agent/script_relaxed.py`, not approved).
+- **One voice for everything:** saved lines and fresh replies go through the same steps (`Line` in `agent/speech.py`, `agent/shape.py`) with fixed settings (`agent/config.py`): pauses by punctuation, less of Koyal's repeating tune, no false stress, no sharp moments. After changing a setting: `python -m scripts.reshape` (free).
 
 ## Guardrails (in code, not in the prompt)
 
