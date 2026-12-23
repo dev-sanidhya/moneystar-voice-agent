@@ -14,7 +14,7 @@ S = web.AppKey("state", dict)
 
 async def start(app):
     http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None, connect=4, sock_read=20),
-                                 connector=aiohttp.TCPConnector(limit=100, keepalive_timeout=300, ttl_dns_cache=600))
+                                 connector=aiohttp.TCPConnector(limit=0, keepalive_timeout=300, ttl_dns_cache=600))   # no cap: every call holds a hearing connection, and a cap makes replies queue
     st = app[S]
     st.update(http=http, voice=Voice(http), brain=Brain(http), calls=0, ready=False, note="Preparing the voice")
 
@@ -28,12 +28,11 @@ async def start(app):
                 st["ready"], st["note"] = True, "Ready"
                 log.info("ready: http://localhost:%s  (not recording anything new)", C.PORT)
                 return
-            await st["voice"].prewarm(("sir",), prog, pace="fast")      # the opening and other long lines play fast
             await st["voice"].prewarm(("sir",), prog)
             st["ready"], st["note"] = True, "Ready"
             log.info("ready: http://localhost:%s  speech=%s  llm=%s", C.PORT, C.SPEECH, [m["name"] for m in st["brain"].llms] or "none (rules only)")
             if C.EARLY_THINK: await st["brain"].warm()    # skipped on free keys: every request counts
-            for kw in (dict(sirs=("ma'am",)), dict(lang="hi"), dict(lang="en"), dict(sirs=("ma'am",), pace="fast"), dict(lang="hi", pace="fast"), dict(lang="en", pace="fast")):
+            for kw in (dict(sirs=("ma'am",)), dict(lang="hi"), dict(lang="en")):
                 await st["voice"].prewarm(**kw)
             log.info("every line is recorded")
         except Exception as e:
