@@ -215,3 +215,27 @@ def test_yes_in_english_moves_on():
 
 @pytest.mark.parametrize("t,q", [("ये बाद में EMI बढ़ा तो नहीं दोगे तुम लोग", "after3"), ("मतलब इसमें होगा क्या मेरा, थोड़ा समझाओ", "what"), ("वो तो सब बोलते हैं, फिर data बेच देते हैं", "privacy")])
 def test_script_covers_what_the_model_got_wrong(t, q): assert fallback(t, "employment").q == q
+
+
+# ---- her own echo and room chatter must not cut her off
+def mic(gate, levels):
+    """Feed 20 ms frames of these loudness levels; how many reach the recogniser."""
+    return sum(any(b) for lv in levels for b, _ in gate(frames(lv, .02)[0], 0.0))
+
+
+def test_her_own_echo_never_interrupts_her_but_the_customer_can():
+    import random
+    from agent.speech import Gate
+    rnd, on = random.Random(4), [True]
+    for echo in (80, 250, 500, 900):                                # good, average, poor and terrible echo cancelling
+        g = Gate(lambda: on[0]); heard = mic(g, [max(0, rnd.gauss(echo, echo * .35)) for _ in range(900)]); assert heard == 0, (echo, heard)      # 18 s of her opening
+        assert mic(g, [max(2600, echo * 3.6)] * 50) >= 35, echo      # a real person talking over her, for one second
+
+
+def test_quiet_customer_is_heard_once_she_stops():
+    from agent.speech import Gate
+    on = [True]; g = Gate(lambda: on[0]); mic(g, [200] * 200); on[0] = False; mic(g, [60] * 30); assert mic(g, [500] * 40) >= 30
+
+
+@pytest.mark.parametrize("t", ["volume कम ज्यादा क्यों हो गया? हाँ volume", "आवाज़ कट रही है", "your voice is low"])
+def test_sound_complaints_get_the_line_again(t): assert rules(t, "employment").intent == "repeat"

@@ -97,7 +97,7 @@ async def test_backchannel_does_not_stop_him_but_real_speech_does(rig):
     f, c = rig
     await c.finish_playing(); await f.said("हाँ"); await c.agent("Flexi Overdraft")
     await asyncio.sleep(0.1); await f.ev(type="SpeechStarted"); await f.said("हाँ हाँ", False); await f.said("अच्छा"); await asyncio.sleep(0.3)
-    assert not any(m["t"] == "clear" for m in c.msgs) and any(m["t"] == "duck" and m["on"] for m in c.msgs)
+    assert not any(m["t"] == "clear" for m in c.msgs) and not any(m["t"] == "duck" for m in c.msgs)
     f.llm = {"rate": {"intent": "question", "q": "amount"}}
     await asyncio.sleep(1.0); await f.said("एक मिनट rate कितना", False); await c.wait(lambda m: m["t"] == "clear")
     await f.said("एक मिनट rate कितना है"); await c.agent("Exact amount aur rate")

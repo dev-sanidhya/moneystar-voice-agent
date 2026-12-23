@@ -171,3 +171,28 @@ async def test_question_outside_the_script_goes_to_the_model(hybrid):
 async def test_plain_answer_the_rules_miss_stays_on_script(hybrid):
     f, c, t = hybrid; t.table = {"नब्बे": {"intent": "info", "employment": "salaried", "salary": 90000, "asks": "company", "say": "वाह sir, बढ़िया salary है। किस company में हैं?"}}
     await turn(c, f, "हाँ बोलिए", "Flexi Overdraft"); await turn(c, f, "देखो मैं तो एक जगह काम करता हूँ वहाँ से नब्बे हज़ार आ जाते हैं", "Aap kaun si company")
+
+
+async def test_short_question_is_not_followed_by_the_backup_line(live):
+    f, c, t = live; t.table = {"minister": {"intent": "question", "q": "other", "asks": "none", "say": "Sir, क्या आपने सुना? आप ठीक से बोलिए।"}}
+    await f.said("हाँ minister कुछ बोल रहा था वहाँ"); await c.agent("आपने सुना"); await c.finish_playing(); assert "advisor" not in " ".join(m.get("text", "") for m in c.msgs)
+
+
+async def test_noise_does_not_change_her_volume(rig):
+    f, c = rig; await f.ev(type="SpeechStarted"); await asyncio.sleep(.05); assert not any(m["t"] == "duck" for m in c.msgs)
+
+
+async def test_noise_cutting_the_pitch_makes_her_carry_on(live):
+    """A scrap of noise mid-pitch: she carries on from the same line."""
+    f, c, t = live
+    from agent.server import S
+    call = next(iter(c.srv.app[S]["live"])); C.LLM_ALWAYS = False
+    await f.said("हाँ बोलिए"); await c.agent("Flexi Overdraft"); await asyncio.sleep(1.1)
+    await f.said("bowling का"); m = await c.wait(lambda m: m["t"] == "agent" and m["seq"] >= 3); assert "clear" not in m["text"] and ("Flexi" in m["text"] or "options" in m["text"]) and not t.seen
+    assert any(e["kind"] == "resumed" for e in call.events)
+
+
+async def test_model_knows_what_was_not_heard(live):
+    f, c, t = live; await f.said("हाँ बोलिए"); await c.agent("Flexi Overdraft"); await asyncio.sleep(1.1)
+    t.table = {"भाई": {"intent": "question", "q": "other", "asks": "none", "say": "जी sir, आपकी बात बिल्कुल ठीक है और मैं समझ रही हूँ।"}}
+    await f.said("रुको मेरे भाई ने भी लिया था वो परेशान है"); await c.wait(lambda m: "समझ रही" in m.get("text", "")); assert "they heard only the first" in t.seen[-1]
