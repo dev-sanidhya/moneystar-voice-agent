@@ -79,7 +79,7 @@ class Tape:
             raw = lambda k: ["-f", "s16le", "-ar", str(C.OUT_RATE), "-ac", "1", "-i", f"{t}/{k}"]
             sec = n / C.OUT_RATE
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *raw("a"), *raw("c"), *[x for i in (1, 2, 3) for x in ("-stream_loop", "-1", "-i", str(C.ROOT / "web" / f"room{i}.wav"))], "-i", str(C.ROOT / "web" / "handset.wav"), "-filter_complex",
-                f"[0][5]afir=irnorm=-1,volume=1.44[a];[1]highpass=200,lowpass=3600,volume=0.42[c];[2][3][4]amix=inputs=3:normalize=0,aresample={C.OUT_RATE},volume=0.8[o];[a][c][o]amix=inputs=3:duration=first:normalize=0,afade=t=in:d=0.4,afade=t=out:st={sec - .6}:d=0.6,volume=1.7,alimiter=limit=0.8[x]",
+                f"[0][5]afir=irnorm=-1,volume=.77[a];[1]highpass=200,lowpass=3600,volume=0.22[c];[3]volume=.8[r2];[4]volume=.5[r3];[2][r2][r3]amix=inputs=3:normalize=0,aresample={C.OUT_RATE},volume=.446[o];[a][c][o]amix=inputs=3:duration=first:normalize=0,afade=t=in:d=0.4,afade=t=out:st={sec - .6}:d=0.6,alimiter=limit=0.8[x]",
                 "-map", "[x]", "-t", str(sec), "-ac", "1", "-ar", "44100", "-b:a", "128k", str(d / f"{name}.mp3")], check=True)
 
 
