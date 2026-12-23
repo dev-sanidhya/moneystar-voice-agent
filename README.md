@@ -53,7 +53,8 @@ Fresh setup: `uv venv -p 3.13 .venv && uv pip install -p .venv/bin/python -r req
 |---|---|
 | LLM slow or down | Backup asked at 0.9 s, keyword rules at 3 s. A provider that fails 3 times rests for 30 s |
 | LLM quota used up | Rested for 20 s; clear answers from keyword rules go out by 1.6 s |
-| Her own voice comes back through the speakers | While she speaks, a sound must be 2.5 times louder than that echo, and last 0.12 s, to count as the customer. `mic` in the call log shows the levels |
+| Her own voice comes back through the speakers | `agent/ear.py` knows what she is saying at each moment, learns how late and how loud it comes back, and ignores it. A customer talking over it still gets through. `mic` in the call log shows what it learned |
+| Noise, or people talking near the customer | A speech detector (`agent/vad.onnx`, Silero, MIT licence) drops fans, traffic, horns and clatter. Voices well below the customer's level count as the room. Limit: someone right beside the phone, nearly as loud |
 | Noise still cuts her off | She carries on from the line that was cut |
 | Murmur or office sound reaches the microphone | Anything below speaking level is sent to the recogniser as silence |
 | Speech recognition drops | Reconnects. If the final words never arrive, the partial ones are used after 2 s |
@@ -77,6 +78,8 @@ Fresh setup: `uv venv -p 3.13 .venv && uv pip install -p .venv/bin/python -r req
     .venv/bin/python -m scripts.make_office      # rebuild the office sound from recordings/, free
     .venv/bin/python -m scripts.make_phone_sound  # rebuild the phone and room sound, free
     .venv/bin/python -m scripts.many_calls 30    # 30 calls at once with fake services
+
+`python -m scripts.check_noise` scores noise and echo on made-up calls (free). `python -m scripts.simulate in=crowd:10 echo dnc` phones the running agent from a noisy place (crowd, traffic, fan, nearby, clatter; uses credit).
 
 `python -m scripts.show_call 3` prints the last three calls. Settings (`VOICE=Ritika|Meera`, `PACE`, `PACE_FAST`, `PORT`, model names) are in `agent/config.py`. Each call is logged in `calls/`, with latency and cost.
 

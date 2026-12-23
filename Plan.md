@@ -109,6 +109,15 @@ Reported: loop on "dus lakh", lost context, thrown by "salary slip kyun bhejun",
 - EMI: send it as "E M I". As "EMI" the first letter was only 0.08 s and melted into "monthly". Phoneme spans were slower, with a stray sound. Clips 19 (phone line) and 20 (mobile) have it; add this to `accent.spoken` when building in (lines with EMI then need re-recording).
 - Clips 17 (phone line) and 18 (mobile). To build in: full punctuation, `pause.py`, `middle`, `calmloud`, `soften(loud=.25)`, `unpush`, `tone`, seed 2.
 
+## Hearing the customer in noise (23 Dec 2026, night)
+- Demo problem: people in the room were taken for the customer, and earlier her own echo was. `speech.Gate` judged by loudness alone.
+- `agent/ear.py` now asks: is it a voice (Silero), is it her own echo (compared with what is being played), is it the person at the phone (peak level against the room). Without onnxruntime the old Gate still works.
+- Scores (`scripts/check_noise.py`, 14 situations it was not tuned on): background let in 15.1 to 0.4 s a minute, false cut-ins 1.5 to 0.2 a scene, end of turn missed or late 21% to 1%, customer heard 98%.
+- "Don't call me again" over the opening gets in within about 0.4 to 0.6 s, also with loud echo; about 2 s with a crowd or someone nearby.
+- Known limits: a voice right beside the phone within about 8 dB of the customer; the first words over the opening in a crowd. Next step if needed: recognise the customer's voice itself (needs a small speaker model, not downloaded).
+- Tested with synthetic voices and noise only. Still to do: real people, a real noisy room, a real phone line.
+- Callback times ("कल शाम साढ़े 4 बजे", "साढ़े 4" after "कल") are read by rules, not the model, which had lost them (`nlu.clock`).
+
 ## Voice (23 Dec 2026, night): built into the agent
 - One path for everything (`Line` in `agent/speech.py`, `agent/shape.py`): saved lines and fresh replies get the same steps with fixed settings from `agent/config.py`, nothing fitted to particular lines. Order: pauses by punctuation from Koyal's word times, part of the shared fall removed, loudness freed from pitch, false stress lowered, sharp moments held back.
 - Koyal over its realtime socket, Ritika, seed 2, pace 1.2, full punctuation, English in English letters, EMI as "E M I", one breath in stretches over 12 words (`agent/accent.py`). If the socket fails it falls back to plain HTTP, without word times.
