@@ -30,7 +30,7 @@ TTS_INR = _by(1.86, 2.0, 0.65)         # rupees per 1,000 characters, before GST
 
 VOICES = {"Ritika": "Hiqcy02wuf8a4sCMcdNO", "Meera": "6uWzc4xFj31t4jNJUaED"}  # Koyal female Hindi voices (the script is written for a woman)
 VOICE = env("VOICE", "Ritika")
-PACE = float(env("PACE", _by("1.0", "1.25", "1.2")))       # the most Koyal allows (0.7 to 1.2), and the nearest to the reference calls
+PACE = float(env("PACE", _by("0.92", "1.25", "1.2")))       # the most Koyal allows (0.7 to 1.2), and the nearest to the reference calls
 SEED = int(env("SEED", "2"))           # Koyal gives a different reading for each seed. 2 is the approved one
 RECORD_LINES = env("RECORD_LINES", "0") == "1"   # 1: record missing lines at start-up (uses Koyal credit). 0: only what is already saved
 SCRIPT = env("SCRIPT", "client")       # client: the original, approved script. relaxed: reworded test lines (agent/script_relaxed.py), not approved
@@ -49,7 +49,7 @@ BREATH_WORDS = 12                      # a stretch longer than this without a st
 FIRST_S = 1.2                          # a live reply may start at a comma once this much is ready
 LINE_GAP_S = (.42, .56)                # between two lines of one turn: a full stop, however short the line
 REPLY_GAP_S = tuple(float(x) for x in env("REPLY_GAP", "1.15,1.6").split(","))    # 0,0 answers as fast as possible
-PACES = {"": PACE, "fast": float(env("PACE_FAST", _by("1.05", "1.3", "1.2"))), "slow": float(env("PACE_SLOW", _by("0.9", "1.05", "1.0")))}   # fast: long lines, or when the customer is in a hurry. slow: on request
+PACES = {"": PACE, "fast": float(env("PACE_FAST", _by("0.96", "1.3", "1.2"))), "slow": float(env("PACE_SLOW", _by("0.84", "1.05", "1.0")))}   # fast: long lines, or when the customer is in a hurry. slow: on request
 GEMINI_KEY = env("GEMINI_API_KEY", "")
 # Plivo (Mayna + Koyal) as soon as its token is set. Until then, for testing: Gemini transcription and the Mac's Hindi voice.
 SPEECH = env("SPEECH", "plivo" if PLIVO_TOKEN else "test")
