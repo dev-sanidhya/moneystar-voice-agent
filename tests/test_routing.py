@@ -44,7 +44,7 @@ async def conversation(seed, mode, monkeypatch, turns=16):
         r, ctx = c._prepare(x); asked, before = d.asking, d.wants_wa
         u = r if ctx is None else await b.converse(x, d.stage, d.known(), ctx, c.log)
         t = c._own_words(d.handle(u, x), u); assert t.lines or t.end
-        c.turns.append({"who": "customer", "text": x}); spoken = []
+        c.turns.append({"who": "customer", "text": x, "q": u.q}); spoken = []
         if t.lines and t.lines[0][0] == "live":
             o = t.lines[0][1]; q = False
             async for tts, show, is_q in o["say"]:
@@ -53,9 +53,10 @@ async def conversation(seed, mode, monkeypatch, turns=16):
             for s in spoken: assert W.check(s, d.en, W.allowed([x], d.known()), []) is None, s
         else:
             d.asking = True
-            if not t.end: log += [l[0] for l in t.lines]
-            c.used.update(l[0] for l in t.lines); spoken = [d.text(l)[1] for l in t.lines]
-        c.turns.append({"who": "agent", "text": " ".join(spoken)})
+            if not t.end and not t.replay: log += [l[0] for l in t.lines]       # "I did not hear you" is the one good reason to play a line again
+            if not t.replay: c.used.update(l[0] for l in t.lines)
+            spoken = [d.text(l)[1] for l in t.lines]
+        c.turns.append({"who": "agent", "text": " ".join(spoken), "replay": t.replay})
         sent = [a for a in t.actions if a["type"] == "whatsapp"]
         if sent: assert says_send(x) or asked and u.intent == "yes" or before or d.lead.get("whatsapp"), (x, u)      # before: they had already said "bhej do"
     return log, c

@@ -165,6 +165,7 @@ async def test_script_answers_what_it_knows_without_the_model(hybrid):
 async def test_same_question_again_goes_to_the_model(hybrid):
     f, c, t = hybrid; t.table = {"hidden": {"intent": "question", "q": "other", "asks": "none", "say": "समझाती हूँ sir। बस processing fee है जो loan में से कटती है, और कुछ छुपा नहीं।"}}
     await turn(c, f, "हाँ बोलिए", "Flexi Overdraft"); await turn(c, f, "कोई hidden charges हैं क्या?", "Seedhi baat"); assert not t.seen
+    await turn(c, f, "कोई hidden charges हैं क्या?", "Seedhi baat"); assert not t.seen      # word for word straight after: they missed the answer, so the same one
     await turn(c, f, "कोई hidden charges हैं क्या?", "छुपा नहीं"); assert len(t.seen) == 1 and "hidden" in t.seen[0]
 
 
