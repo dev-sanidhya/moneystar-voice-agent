@@ -1,12 +1,14 @@
 """Plivo Mayna (speech to text) and Koyal (text to speech) clients."""
 from __future__ import annotations
 from collections import deque
-import random, array, asyncio, base64, hashlib, json, tempfile, time, uuid, wave
+import copy, random, array, asyncio, base64, hashlib, json, tempfile, time, uuid, wave
 from urllib.parse import urlencode
 import aiohttp
 from . import config as C
 from . import ear as E
 from .accent import spoken
+from .clone import Sarvam, active
+from .inworld import Inworld, checked, ends
 from .shape import STOP, gap, ready, shape
 from .script import DIGITS, DIGITS_EN, STATIC, STATIC_EN, STATIC_HI, render
 
@@ -352,10 +354,31 @@ class Voice:
         self.http = http
         self.mem: dict[str, bytes] = {}
         self.idle: list = []                                    # open sockets waiting for the next reply
-        self.dir = C.ROOT / "cache"
-        self.dir.mkdir(exist_ok=True)
+        self.clone, self.sarvam = active() if C.CLONED else None, Sarvam(http)
+        self.inworld = Inworld(http) if C.TTS == "inworld" else None
+        self.unsure: dict[str, list] = {}                       # cloned lines whose words did not all check out
+        self.dir = C.ROOT / "cache" / (self.clone["name"] if self.clone else "")      # each cloned voice has its own folder, so deleting a voice deletes its sound
+        self.dir.mkdir(parents=True, exist_ok=True)
+
+    def for_call(self) -> "Voice":
+        """The same saved lines, with a connection of its own: calls never share a conversation"""
+        v = copy.copy(self); v.inworld = Inworld(self.http) if self.inworld else None; return v
+
+    async def open(self):
+        """At the start of a call, so the first live reply does not wait for a connection"""
+        if self.inworld:
+            try: await self.inworld.open()
+            except Exception: pass                              # the reply itself will try again, and say what is wrong
+
+    async def new_reply(self):
+        if self.inworld: await self.inworld.reply()
+
+    async def close(self):
+        if self.inworld: await self.inworld.close()
 
     def _key(self, text: str, pace: str = "") -> str:
+        if C.CLONED:
+            v = self.clone or {}; return hashlib.sha1(f"{C.TTS}2|{v.get('id')}|{v.get('gain')}|{C.PACES[pace]}|{spoken(text)}".encode()).hexdigest()
         return hashlib.sha1((f"{C.VOICE}|{C.PACES[pace]}|koyal-ws1|{C.SEED}|{spoken(text)}" if C.SPEECH == "plivo" else f"mac|{text}").encode()).hexdigest()
 
     def cached(self, text: str, pace: str = "") -> bytes | None:
@@ -365,8 +388,24 @@ class Voice:
             if p.exists(): self.mem[k] = p.read_bytes()
         return self.mem.get(k)
 
-    async def stream(self, text: str, pace: str = "", keep: list | None = None):
+    async def stream(self, text: str, pace: str = "", keep: list | None = None, takes: int = 1):
         """Fresh speech, finished stretch by stretch as Koyal makes it."""
+        if C.CLONED:
+            if not self.clone: raise RuntimeError("No cloned voice yet. Make one with scripts/clone.py")
+            if self.inworld:
+                say = lambda talker: ends(talker.speak(spoken(text), self.clone["id"], C.PACES[pace]), self.clone["gain"], trim, tail)
+                if takes == 1:
+                    async for c in say(self.inworld): yield c
+                    return
+                own = Inworld(self.http)                        # a line to be saved stands on its own
+                async def one(): own.past.clear(); await own.reply(); return b"".join([c async for c in say(own)])
+                try: pcm, wrong = await checked(one, self.sarvam.hear if C.SARVAM_KEY else None, text, takes)
+                finally: await own.close()
+                if wrong: self.unsure[text] = wrong
+                yield pcm; return
+            pcm, wrong = await self.sarvam.line(spoken(text), self.clone, C.PACES[pace], takes)
+            if wrong: self.unsure[text] = wrong
+            yield pcm; return
         if C.SPEECH != "plivo":
             yield trim(await mac_voice(text)); return
         line, first = Line(spoken(text)), True
@@ -419,7 +458,7 @@ class Voice:
     async def make(self, text: str, pace: str = "") -> bytes:
         b = self.cached(text, pace)
         if b is None:
-            keep: list = []; b = b"".join([c async for c in self.stream(text, pace, keep)]); k = self._key(text, pace)
+            keep: list = []; b = b"".join([c async for c in self.stream(text, pace, keep, C.TAKES)]); k = self._key(text, pace)
             if keep:
                 (self.dir / f"{k}.raw.pcm").write_bytes(b"".join(p for p, _ in keep))
                 (self.dir / f"{k}.json").write_text(json.dumps({"text": spoken(text), "chars": [c for _, cs in keep for c in cs]}, ensure_ascii=False))
@@ -432,7 +471,7 @@ class Voice:
         texts = [render(i, s, lang == "en", lang == "hi")[0] for s in sirs for i in ids] + (DIGITS_EN if lang == "en" else DIGITS)
         todo = [(t, pace or ("fast" if len(t.split()) > C.LONG_WORDS else "")) for t in dict.fromkeys(texts)]      # each line at the pace it is played
         texts = [x for x in todo if self.cached(*x) is None]
-        sem, done = asyncio.Semaphore(4), 0
+        sem, done = asyncio.Semaphore(2 if C.CLONED else 4), 0        # Inworld's free plan: 5 lines at once. Sarvam: 60 a minute
 
         async def one(t):
             nonlocal done

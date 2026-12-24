@@ -23,6 +23,8 @@ async def start(app):
     async def warm():
         if not (C.PLIVO_ID and C.PLIVO_TOKEN if C.SPEECH == "plivo" else C.GEMINI_KEY):
             st["note"] = "Plivo keys are missing. Run scripts/setup_keys.py, then restart."; return
+        if C.CLONED and not ((key := C.INWORLD_KEY if C.TTS == "inworld" else C.SARVAM_KEY) and st["voice"].clone):
+            st["note"] = "There is no cloned voice yet. Make one with scripts/clone.py, then restart." if key else "The key for the voice is missing. Run scripts/bakeoff.py keys, then restart."; return
         try:
             if C.SPEECH == "plivo" and not C.RECORD_LINES:
                 st["ready"], st["note"] = True, "Ready"
@@ -37,7 +39,7 @@ async def start(app):
             log.info("every line is recorded")
         except Exception as e:
             log.error("voice setup failed: %s", e)
-            if not st["ready"]: st["note"] = "The voice service refused the request. Check the Plivo keys and balance."  if C.SPEECH == "plivo" else "The test voice failed to start."
+            if not st["ready"]: st["note"] = ("The cloned voice failed: " + str(e)[:120] if C.CLONED else "The voice service refused the request. Check the Plivo keys and balance.") if C.SPEECH == "plivo" else "The test voice failed to start."
     st["warm"] = asyncio.create_task(warm())
     st["live"] = set()
     store.purge_logs()
@@ -57,7 +59,7 @@ async def stop(app):
 
 async def health(req):
     st = req.app[S]
-    return web.json_response({"ready": st["ready"], "note": st["note"], "calls": st["calls"], "voice": C.VOICE if C.SPEECH == "plivo" else "test"})
+    return web.json_response({"ready": st["ready"], "note": st["note"], "calls": st["calls"], "voice": (st["voice"].clone or {}).get("name", "none") if C.CLONED else C.VOICE if C.SPEECH == "plivo" else "test"})
 
 
 async def call(req):

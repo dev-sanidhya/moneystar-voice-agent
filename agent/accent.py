@@ -57,6 +57,7 @@ def spoken(text: str) -> str:
     """What Koyal is sent: full punctuation, because its own pauses follow it, and English words in English letters. EMI goes letter by letter, or
     its first letter melts into the word before it."""
     text = re.sub(r"\s+", " ", text).strip()
+    if C.CLONED: return text                             # those are fixes for Koyal
     return text if number(text) else re.sub(r"\bEMI(?:s|'s)?\b", "E M I", breathe(text))
 
 
