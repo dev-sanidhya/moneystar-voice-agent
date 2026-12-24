@@ -172,6 +172,7 @@ Reported: loop on "dus lakh", lost context, thrown by "salary slip kyun bhejun",
 
 ## Sound, greeting and background, chosen by ear (24 Dec 2026)
 - Pace 0.92 (long lines 0.96, on request 0.84). The voice is mostly the phone sound (`web/handset.wav`) with 0.2 of the clear voice, so S stays clear.
+- Final sound after listener feedback: a little sharper (`SHRILL` 1, the pitch is unchanged) and about 3 dB quieter.
 - Greetings are made running straight into her name and then cut (`scripts/greetings.py`): made on their own they sound sung.
 - Background: a quiet office that drifts at random into others and settles lower after the opening (`scripts/make_backgrounds.py`, `roomSound()` in `web/index.html`). The far-off voices are ready-made AI voices, scrambled.
 - `scripts/sample_call.py` makes a sample call with the page's own settings.
