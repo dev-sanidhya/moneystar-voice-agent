@@ -151,16 +151,25 @@ class Out extends AudioWorkletProcessor{constructor(){super();this.q=[];this.o=0
  process(_,out){const c=out[0][0];for(let i=0;i<c.length;i++){this.g+=(this.tg-this.g)*.002;let h=this.q[0];while(h&&h.end!==undefined){this.port.postMessage({played:h.end});this.q.shift();this.o=0;h=this.q[0]}
   if(!h){c[i]=0;continue}c[i]=h.pcm[this.o++]/32768*this.g;this.at++;if(this.o>=h.pcm.length){this.q.shift();this.o=0}}for(let k=1;k<out[0].length;k++)out[0][k].set(c);if(++this.t%16===0)this.port.postMessage({at:this.at});return true}}
 registerProcessor('out',Out);`;
-const get=f=>fetch('/web/'+f+'.wav').then(r=>r.ok?r.arrayBuffer():null).catch(()=>null),rooms=['room1','room2','room3'].map(get);
+const get=f=>fetch('/web/'+f+'.wav').then(r=>r.ok?r.arrayBuffer():null).catch(()=>null),handset=get('handset'),beds=['bg1','bg2','bg5','bg4'].map(get);
 let ws,ctxIn,ctxOut,mic,out,an,anOut,room,live,lastA,seqNow=0,playing=false,raf,t0=0,clock;
 let got=0,from=0,said='';                                    // samples received, where this reply starts, its text: used to time the caption
-// Her voice plays exactly as it was made. (The original project put a phone filter on it, handset.wav, to soften Koyal: it cut everything above 4 kHz, and this voice does not need it.)
-// room1 to 3 are the room behind her. For this page only: a real phone line narrows the sound by itself
-const VOICE=.5,ROOM=.28,LAYERS=[1,.8,.5];
-function phone(ctx,src,gain=VOICE){const g=ctx.createGain();g.gain.value=gain;return src.connect(g)}
-// three layers of different lengths, each from a random point and slowly drifting in level: no two calls, and no two minutes, are the same
-async function roomSound(ctx,to){for(const[k,p]of rooms.entries()){const b=await p,L=LAYERS[k];if(!b)continue;const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=await ctx.decodeAudioData(b.slice(0));s.loop=true;s.connect(g).connect(to);
- let t=ctx.currentTime;g.gain.setValueAtTime(L,t);for(let i=0;i<120;i++){t+=2+Math.random()*7;g.gain.linearRampToValueAtTime(L*(.75+Math.random()*.5),t)}s.start(0,Math.random()*s.buffer.duration)}}
+// Her voice as made is studio clean, so she is heard mostly through the sound of a phone, handset.wav (chosen by ear, 24 Dec: "muffled"). That alone cuts everything above 3.8 kHz, and her S with it,
+// so CLEAR parts of the voice as made are mixed back in. LATE lines the two up: the phone sound arrives 20 ms in. Tune this at 24 kHz, the rate of the page: the phone sound is twice as loud at 48
+// For this page only: a real phone line narrows the sound by itself
+const VOICE=.96,ROOM=.45,CLEAR=.2,LATE=.02;      // the room 25% lower than the first choice (.6), asked for on 24 Dec
+async function phone(ctx,src,gain=VOICE,clear=CLEAR){const sum=ctx.createGain(),b=await handset;sum.gain.value=gain;if(!b){sum.gain.value=gain*.52;return src.connect(sum)}
+ const c=ctx.createConvolver(),m=ctx.createGain(),late=ctx.createDelay(.1),g=ctx.createGain();c.normalize=false;c.buffer=await ctx.decodeAudioData(b.slice(0));m.gain.value=1-clear;late.delayTime.value=LATE;g.gain.value=clear*.52;
+ src.connect(c).connect(m).connect(sum);src.connect(late).connect(g).connect(sum);return sum}
+// The office behind her (scripts/make_backgrounds.py). It never stays the same: bg1, the quiet office chosen by ear, is there first and most of the time, and at random moments the sound drifts for a while into another room of the same office.
+// It is at full level while she opens, then settles lower and keeps moving a little. CALM: how low, as a share of the start. No two calls are the same
+const CALM=[.6,.8],HOME=[18,34],AWAY=[11,22],DRIFT=4,OPENING=14;
+const within=([a,b])=>a+Math.random()*(b-a);
+async function roomSound(ctx,to,length=1500){const all=(await Promise.all(beds)).map(b=>b&&ctx.decodeAudioData(b.slice(0))),g=[],t0=ctx.currentTime,level=ctx.createGain();level.connect(to);
+ for(const[k,b]of(await Promise.all(all)).entries()){g[k]=ctx.createGain();g[k].gain.setValueAtTime(k?0:1,t0);g[k].connect(level);if(!b)continue;const s=ctx.createBufferSource();s.buffer=b;s.loop=true;s.connect(g[k]);s.start(0,Math.random()*b.duration)}
+ const up=Float32Array.from({length:33},(_,i)=>Math.sin(i/32*Math.PI/2)),down=up.slice().reverse();let t=t0+within(HOME),now=0,last=0;
+ while(t<t0+length){let next=0;if(!now){do next=1+Math.floor(Math.random()*(g.length-1));while(next===last);last=next}g[now].gain.setValueCurveAtTime(down,t,DRIFT);g[next].gain.setValueCurveAtTime(up,t,DRIFT);now=next;t+=DRIFT+within(now?AWAY:HOME)}
+ level.gain.setValueAtTime(1,t0);level.gain.setValueAtTime(1,t0+OPENING);for(let u=t0+OPENING+8;u<t0+length;u+=8+Math.random()*10)level.gain.linearRampToValueAtTime(within(CALM),u)}
 const officeOn=()=>$('amb').getAttribute('aria-pressed')==='true';
 async function ambience(){room=ctxOut.createGain();room.connect(ctxOut.destination);room.gain.setValueAtTime(0,ctxOut.currentTime);room.gain.linearRampToValueAtTime(officeOn()?ROOM:0,ctxOut.currentTime+.6);await roomSound(ctxOut,room)}
 $('amb').onclick=()=>{$('amb').setAttribute('aria-pressed',!officeOn());if(room&&ctxIn)room.gain.setTargetAtTime(officeOn()?ROOM:0,ctxOut.currentTime,.15)};
@@ -190,7 +199,7 @@ async function start(){
  const u=URL.createObjectURL(new Blob([WORKLET],{type:'text/javascript'}));
  ctxIn=new AudioContext();ctxOut=new AudioContext({sampleRate:24000,latencyHint:'interactive'});
  await Promise.all([ctxIn.audioWorklet.addModule(u),ctxOut.audioWorklet.addModule(u)]);
- out=new AudioWorkletNode(ctxOut,'out',{numberOfInputs:0,outputChannelCount:[1]});phone(ctxOut,out).connect(ctxOut.destination);anOut=ctxOut.createAnalyser();anOut.fftSize=1024;out.connect(anOut);
+ out=new AudioWorkletNode(ctxOut,'out',{numberOfInputs:0,outputChannelCount:[1]});(await phone(ctxOut,out)).connect(ctxOut.destination);anOut=ctxOut.createAnalyser();anOut.fftSize=1024;out.connect(anOut);
  ambience().catch(()=>{});
  out.port.onmessage=e=>{if('at'in e.data)return caption(e.data.at);if(e.data.played===seqNow)playing=false;send({t:'played',seq:e.data.played})};
  const m=new AudioWorkletNode(ctxIn,'mic'),src=ctxIn.createMediaStreamSource(st);an=ctxIn.createAnalyser();an.fftSize=1024;src.connect(an);src.connect(m);
