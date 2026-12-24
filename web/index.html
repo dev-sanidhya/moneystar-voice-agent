@@ -157,10 +157,12 @@ let got=0,from=0,said='';                                    // samples received
 // Her voice as made is studio clean, so she is heard mostly through the sound of a phone, handset.wav (chosen by ear, 24 Dec: "muffled"). That alone cuts everything above 3.8 kHz, and her S with it,
 // so CLEAR parts of the voice as made are mixed back in. LATE lines the two up: the phone sound arrives 20 ms in. Tune this at 24 kHz, the rate of the page: the phone sound is twice as loud at 48
 // For this page only: a real phone line narrows the sound by itself
-const VOICE=.96,ROOM=.45,CLEAR=.2,LATE=.02;      // the room 25% lower than the first choice (.6), asked for on 24 Dec
+const VOICE=.83,SHRILL=1,ROOM=.45,CLEAR=.2,LATE=.02;      // the room 25% lower than the first choice (.6), asked for on 24 Dec
 async function phone(ctx,src,gain=VOICE,clear=CLEAR){const sum=ctx.createGain(),b=await handset;sum.gain.value=gain;if(!b){sum.gain.value=gain*.52;return src.connect(sum)}
  const c=ctx.createConvolver(),m=ctx.createGain(),late=ctx.createDelay(.1),g=ctx.createGain();c.normalize=false;c.buffer=await ctx.decodeAudioData(b.slice(0));m.gain.value=1-clear;late.delayTime.value=LATE;g.gain.value=clear*.52;
- src.connect(c).connect(m).connect(sum);src.connect(late).connect(g).connect(sum);return sum}
+ src.connect(c).connect(m).connect(sum);src.connect(late).connect(g).connect(sum);
+ // a little sharper and thinner (asked for on 24 Dec): less body under 350 Hz, more edge around 2.7 kHz. SHRILL: how much, 0 is off
+ const low=ctx.createBiquadFilter(),edge=ctx.createBiquadFilter();low.type='lowshelf';low.frequency.value=350;low.gain.value=-4*SHRILL;edge.type='peaking';edge.frequency.value=2700;edge.Q.value=.8;edge.gain.value=5.5*SHRILL;sum.connect(low).connect(edge);return edge}
 // The office behind her (scripts/make_backgrounds.py). It never stays the same: bg1, the quiet office chosen by ear, is there first and most of the time, and at random moments the sound drifts for a while into another room of the same office.
 // It is at full level while she opens, then settles lower and keeps moving a little. CALM: how low, as a share of the start. No two calls are the same
 const CALM=[.6,.8],HOME=[18,34],AWAY=[11,22],DRIFT=4,OPENING=14;

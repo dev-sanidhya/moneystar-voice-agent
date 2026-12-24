@@ -4,6 +4,7 @@ Same script, order and timing as the first sample call (23 Dec). The customer is
 import asyncio, random, re, subprocess, sys, wave
 import aiohttp
 import numpy as np
+from scipy.signal import lfilter
 from agent import config as C
 from agent.script import render
 from agent.speech import Voice
@@ -23,15 +24,18 @@ def sound(path) -> np.ndarray:
 def setting(name: str) -> float: return float(re.search(rf"\b{name}=([\d.]+)", (WEB / "index.html").read_text())[1])      # always the page's own
 
 
-def phone(x):
+def biquad(x, kind, f, db, q=1.):
+    """The browser's own filters"""
+    A = 10 ** (db / 40); w = 2 * np.pi * f / R; c, s = np.cos(w), np.sin(w)
+    if kind == "peaking": a = s / (2 * q); b, d = [1 + a * A, -2 * c, 1 - a * A], [1 + a / A, -2 * c, 1 - a / A]
+    else: k = s * np.sqrt(2) * np.sqrt(A); b, d = [A * (A + 1 - (A - 1) * c + k), 2 * A * (A - 1 - (A + 1) * c), A * (A + 1 - (A - 1) * c - k)], [A + 1 + (A - 1) * c + k, -2 * (A - 1 + (A + 1) * c), A + 1 + (A - 1) * c - k]
+    return lfilter(b, d, x)
+
+
+def phone(x, shrill=None, voice=None):
     """phone() in web/index.html"""
-    clear, late, hs = setting("CLEAR"), int(setting("LATE") * R), sound(WEB / "handset.wav"); n = len(x) + len(hs); wet = np.fft.irfft(np.fft.rfft(x, n) * np.fft.rfft(hs, n), n)[:len(x)]
-    return setting("VOICE") * ((1 - clear) * wet + clear * .52 * np.r_[np.zeros(late), x[:len(x) - late]])
-
-
-def steady(d):
-    n = R // 2; k = len(d) // n; e = np.sqrt((d[:k * n].reshape(k, n) ** 2).mean(1)); g = np.clip((np.sqrt((e ** 2).mean()) / (e + 1e-6)) ** .85, .4, 2.2); x = np.arange(len(d)) / n - .5; a = np.floor(x).astype(int); t = x - a
-    return d * (g[a % k] * (1 - t) + g[(a + 1) % k] * t)
+    clear, late, hs, sh = setting("CLEAR"), int(setting("LATE") * R), sound(WEB / "handset.wav"), setting("SHRILL") if shrill is None else shrill; n = len(x) + len(hs); wet = np.fft.irfft(np.fft.rfft(x, n) * np.fft.rfft(hs, n), n)[:len(x)]
+    y = (voice or setting("VOICE")) * ((1 - clear) * wet + clear * .52 * np.r_[np.zeros(late), x[:len(x) - late]]); return biquad(biquad(y, "lowshelf", 350, -4 * sh), "peaking", 2700, 5.5 * sh, .8) if sh else y
 
 
 def pair(name: str): return tuple(float(x) for x in re.search(rf"\b{name}=\[([\d.]+),([\d.]+)\]", (WEB / "index.html").read_text()).groups())
