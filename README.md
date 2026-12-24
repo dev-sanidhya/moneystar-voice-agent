@@ -1,16 +1,20 @@
-# MoneyStar voice agent
+# MoneyStar voice agent, cloned voice
 
-Hinglish outbound loan caller ("Neha") with a browser demo. Speech in: Plivo Mayna. Voice out: Plivo Koyal. Understanding: GPT-6 Luna, with Groq then Gemini as backup (Sarvam-105B also works if its key is set).
-
-Without a Plivo key it runs in test mode: Gemini transcription, Groq or Gemini for understanding, and the Mac's built-in Hindi voice (robotic, never demo with it). Adding the Plivo key switches everything over.
+A copy of `../moneystar-voice-agent` that speaks in a voice cloned from one short recording by Inworld TTS-2 (`agent/inworld.py`). Hearing is still Plivo Mayna. The original is not touched and both can run at once: this one is on port 8081.
 
 ## Run
 
-    .venv/bin/python scripts/setup_keys.py      # once: Plivo token and one LLM key
-    .venv/bin/python -m agent.server            # then open http://localhost:8080 in Chrome
+    .venv/bin/python -m scripts.bakeoff keys                                     # once: Inworld key (skip the Svara questions)
+    .venv/bin/python -m scripts.clone check voice.m4a                            # free: is the recording good enough?
+    .venv/bin/python -m scripts.clone add speaker voice.m4a consent="who, when"   # make the voice and a test clip, about Rs 1
+    .venv/bin/python -m agent.server                                             # then open http://localhost:8081 in Chrome
+    .venv/bin/python -m scripts.time_replies                                     # how long customers wait, about Rs 6 of the voice
 
-Start-up never records by itself, to protect Koyal credit. After changing a line, start once with `RECORD_LINES=1`, which generates the missing audio (a few minutes, roughly Rs 50 of Koyal credit for all languages and speeds) and saves it in `cache/`. Use headphones or a quiet room.
-Fresh setup: `uv venv -p 3.13 .venv && uv pip install -p .venv/bin/python -r requirements.txt`
+Nothing has to be recorded first: every line can be made live. `python -m scripts.clone prepare` saves the fixed lines, about Rs 30. What to read out for a sample: `RECORDING_SCRIPT.md`.
+Tests: `.venv/bin/python -m pytest -n 8`. `TTS=plivo` goes back to Koyal, `TTS=sarvam` to the rejected Sarvam voice.
+India servers (Enterprise plan): set `INWORLD_HTTP=https://api.in.inworld.ai` and the new key in `.env`, then make the voice again.
+
+The rest of this file comes from the original project. What it says about Koyal's sound (pauses, tune, stress, spelling) does not apply to a cloned voice.
 
 ## How it replies quickly and accurately
 

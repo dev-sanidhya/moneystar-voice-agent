@@ -157,3 +157,10 @@ Reported: loop on "dus lakh", lost context, thrown by "salary slip kyun bhejun",
 - Needs an India data region account (cannot be changed after signup). Both call legs must stay in India.
 - Fixed-line numbers allow service and transactional calls only. MoneyStar sales calls need a 140 number with business KYC, or their ConVox SIP trunk.
 - Sources: plivo.com/docs/numbers/rent-india-numbers, plivo.com/docs/voice/concepts/india-calling, plivo.com/voice/pricing/in/
+
+## Branch voice-clone (24 Dec 2026)
+- A version of the agent that speaks in a cloned voice (Inworld TTS-2). `main` stays on Koyal. Hearing is still Mayna.
+- AI-written answers: approved answers go to the model as hints, every sentence is checked, DeepSeek first with backups.
+- For many calls at once: Inworld conversations are closed after each reply, and the model is asked once per sentence.
+- Voices, recordings, call logs and keys are never committed. A fresh checkout needs its own voice (`scripts/clone.py`), made only with the speaker's consent.
+- Next: phone line connection, saved lines in the chosen voice, a load test with the real services.
