@@ -20,6 +20,7 @@ The rest of this file comes from the original project. What it says about Koyal'
 
 - **Script first.** If the rules are certain what the customer meant and the recorded answer hasn't been used yet, it plays at once: no model call.
 - **The model steps in** (`agent/writer.py`) when the script has no answer, when the same thing is asked again, or when the rules aren't sure. It sees the whole conversation and starts speaking after its first sentence. Then the call goes back to the script.
+- **"Say that again"** (`agent/again.py`): did not hear and did not understand are different. *Not heard* ("क्या बोला?", "आवाज़ नहीं आई", the same question word for word straight after the answer): the very same words and sound again, no model and nothing new to pay. The second time is slower; the third time, a bad line ends in a callback, otherwise she explains. *Not understood* ("समझ नहीं आया", "मतलब?"): the saved simple version first, then the model explains her last answer in new words. None of these ever counts as a yes.
 - If the model is down, a recorded fact may play one second time, then she offers the advisor. `LLM_ALWAYS=1` makes the model write everything.
 - `agent/dialogue.py` still decides where the call goes, what is sent and when it ends.
 - Every sentence is checked before it is spoken: real figures only, no promises, no OTP requests, nothing she has already said. If none survive, or the model takes over 2.8 s, the approved recorded line plays.

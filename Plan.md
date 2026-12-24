@@ -164,3 +164,8 @@ Reported: loop on "dus lakh", lost context, thrown by "salary slip kyun bhejun",
 - For many calls at once: Inworld conversations are closed after each reply, and the model is asked once per sentence.
 - Voices, recordings, call logs and keys are never committed. A fresh checkout needs its own voice (`scripts/clone.py`), made only with the speaker's consent.
 - Next: phone line connection, saved lines in the chosen voice, a load test with the real services.
+
+## "Say that again" (24 Dec 2026)
+- Not heard and not understood are now two things (agent/again.py). Not heard: the very same words again, never a new version. Not understood: the same point in simpler words.
+- A "yes" to "can you hear me?" is not consent to send anything.
+- Tests: tests/test_again.py. Not tried by voice or on a phone line yet.
