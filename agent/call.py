@@ -5,9 +5,10 @@ from collections import Counter
 from datetime import datetime
 import numpy as np
 from . import config as C, numbers as N
+from . import again as A
 from .dialogue import AGAIN, ANSWERS, RE_ASK, Dialogue, Turn
 from . import writer as W
-from .nlu import Brain, NLU, asks_too, several, topics, STOPWORDS, is_backchannel, rules, toks, fallback
+from .nlu import Brain, NLU, once_more, asks_too, several, topics, STOPWORDS, is_backchannel, rules, toks, fallback
 from . import store
 from .script import DIGITS, DIGITS_EN, render
 from .accent import spoken
@@ -16,6 +17,7 @@ from .speech import STT, Voice
 R_HOURS = re.compile(r"(office|ऑफिस|दफ़्तर).{0,30}(खुल|बंद|time|कब|open|close)|saturday|sunday|शनिवार|रविवार|संडे", re.I)      # opening hours: not in our facts, so not the "who we are" line
 HESITANT = set("और aur तो toh to लेकिन lekin मतलब matlab कि ki मगर but and or या ya because क्योंकि um umm uh अम्म उम्म वो woh जो actually basically की का के में mein मेरी मेरा meri mera i my is था हम्म्म like".split())
 SHORT_ANSWER_END = {"में", "mein", "का", "की", "के", "ka", "ki"}
+DISPUTES = {"why_slip", "why_ask", "benefit", "fraud", "source", "why", "negotiate", "rude", "privacy", "cancel", "smalltalk", "guarantee", "told", "hurry", "slow", "lang", "bot", "distress", "sensitive", "offtopic", "explain"}      # asked twice, these are doubts or demands: a replay would sound deaf
 COMPLETE = re.compile(r"(\?|है|हैं|हूँ|हूं|था|थी|hai|hoon|नहीं|दो|दीजिए|दीजिये|करना|चाहिए|रुपये|रुपए|हज़ार|हजार|लाख|thousand|lakh)\W*$", re.I)
 
 
@@ -44,6 +46,7 @@ class Call:
         self.pace = ""
         self.heard: dict[int, str] = {}      # her turns in the script she speaks (Devanagari), which is what the model should copy
         self.live_chars = 0                  # characters Koyal had to speak live, for the cost
+        self.spoke: dict[str, bytes] = {}    # the sound of her last live sentences: "say that again" plays them as they were, free
         self.used: Counter = Counter()     # how often each recorded line was used
         self.said: list[str] = []            # every sentence she has spoken, so she never says it again
         self.end_after = False
@@ -113,17 +116,17 @@ class Call:
         self.end_after = bool(turn.end)
         if turn.end: self.outcome = turn.end
         live = turn.lines[0][1].get("say") if turn.lines[0][0] == "live" else None
-        if live is None: self.dlg.asking = True
+        if live is None and not turn.replay and turn.lines[0][0] != "silence1": self.dlg.asking = True
         pairs = [self.dlg.text(l) for l in turn.lines] if live is None else []
-        for l in turn.lines if live is None else (): self.used[l[0]] += 1
-        for p in pairs: self.said += [x for x in re.split(r"(?<=[।?!])\s+|(?<=\.)\s+", p[0]) if x]
+        for l in turn.lines if live is None and not turn.replay else (): self.used[l[0]] += 1
+        for p in pairs if not turn.replay else (): self.said += [x for x in re.split(r"(?<=[।?!])\s+|(?<=\.)\s+", p[0]) if x]
         self.now_text = " ".join(p[0] for p in pairs)
         show = " ".join(p[1] for p in pairs)
-        rec = {"who": "agent", "lines": [l[0] for l in turn.lines], "text": N.redact(show), "t": round(time.perf_counter() - self.t0, 2), **(meta or {})}
+        rec = {"who": "agent", "lines": [l[0] for l in turn.lines], "text": N.redact(show), "t": round(time.perf_counter() - self.t0, 2), **({"replay": True} if turn.replay else {}), **(meta or {})}
         self.turns.append(rec)
         self.heard[id(rec)] = self.now_text
         if live is None: await self.send(t="agent", seq=self.seq, text=show)
-        self.pace = self.dlg.pace
+        self.pace = "slow" if turn.slow else self.dlg.pace
         self.speak_task = asyncio.create_task(self._speak(self.seq, [p[0] for p in pairs], speech_end, rec, turn.lines) if live is None else self._speak_live(self.seq, live, turn.lines[0][1], speech_end, rec))
         for a in turn.actions:
             if a["type"] == "do_not_call": store.add_dnc(self.phone)
@@ -145,6 +148,7 @@ class Call:
         async def lines():
             nonlocal asked
             async for tts, show, is_q in say:
+                if is_q and opt.get("explain") and not shown: continue      # the explanation was blocked: a bare question is no answer to "I don't follow"
                 if is_q and opt.get("drop_q"): continue          # it asked for something we already have, or can't ask yet
                 asked = asked or is_q
                 if is_q: self.dlg.asking = opt["asks_ok"]
@@ -158,7 +162,7 @@ class Call:
                 self.now_text = " ".join(heard)
                 rec["text"] = self.heard[id(rec)] = N.redact(" ".join(shown))
                 if not self.dlg.pace and (opt.get("long") or sum(len(x.split()) for x in shown) > C.LONG_WORDS): self.pace = "fast"
-                self.dlg.last = [("free", {"tts": self.now_text, "show": " ".join(shown)})]
+                self.dlg.last = [("free", {"tts": a, "show": b}) for a, b in zip(heard, shown)]
                 await self.send(t="agent" if len(shown) == 1 else "agent_more", seq=seq, text=show)
                 await self._speak(seq, [tts], speech_end if len(shown) == 1 else None, rec, [("free", {})], done=False)
             if sum(len(x.split()) for x in shown) <= 5:            # nothing but "achha sir" survived the checks: the approved lines
@@ -196,23 +200,26 @@ class Call:
             for i, text in enumerate(texts):
                 if done: self.marks.append(self.sent_bytes)
                 pace = self.pace or ("fast" if len(text.split()) > C.LONG_WORDS else "")     # long lines always go faster
-                b = self.voice.cached(text, pace)
+                b = self.voice.cached(text, pace) or (None if self.pace == "slow" else self.spoke.get(text))
                 if b:
                     await out(b)
                 else:
-                    spoke = False
+                    spoke, whole = False, b""
                     self.live_chars += len(spoken(text))
                     try:
                         it = self.voice.stream(text, pace).__aiter__()
                         c = await asyncio.wait_for(it.__anext__(), C.TTS_FIRST_S)
-                        spoke = True
+                        spoke, whole = True, c
                         await out(c)
-                        async for c in it: await out(c)
+                        async for c in it: whole += c; await out(c)
+                        self.spoke[text] = whole
+                        while len(self.spoke) > 6: del self.spoke[next(iter(self.spoke))]
                     except (ConnectionError, asyncio.CancelledError): raise
                     except Exception as e:  # voice service failed on live text: saved audio instead of dead air
                         self.log("tts_error", repr(e)[:200])
                         if not spoke:
-                            for b in self.saved_audio(lines[i][0]): await out(b)
+                            same = self.voice.cached(text) or self.voice.cached(text, "fast") or self.spoke.get(text)      # these very words, at another pace
+                            for b in [same] if same else self.saved_audio(lines[i][0]): await out(b)
                 if i < len(texts) - 1: await out(gap(text))
             if not done: return await self._pcm(seq, gap(texts[-1]) if texts else b"")
             await self.send(t="end_of_turn", seq=seq)
@@ -256,7 +263,8 @@ class Call:
                 at = (total - left) * 2 * C.OUT_RATE
                 i = max(k for k, m in enumerate(self.marks) if m <= at)
                 self.cut = list(self.dlg.last[i:])
-                self.used.subtract(ids[i + 1:])               # never reached: still fresh
+                if not t.get("replay"): self.used.subtract(ids[i + 1:])      # never reached: still fresh
+            elif ids == ["live"] and part < 0.9: self.cut = []
         self.log("interrupted", why)
         await self.stop_speaking()
 
@@ -316,10 +324,11 @@ class Call:
                 if final: self.log("over_greeting", text[:60])
                 return
             strong = any(x in STOPWORDS for x in w) or len(w) >= 3
-            if is_backchannel(text) and not (final and self.remaining() < 1.5):
+            lost = final and (len(w) > 1 or not is_backchannel(text)) and (m := rules(text, self.dlg.stage)) and m.intent == "repeat"      # "kya?", "hello hello": talking on would be talking to nobody
+            if not lost and is_backchannel(text) and not (final and self.remaining() < 1.5):
                 if final: self.log("backchannel", text)
                 return
-            if strong or final and len(w) >= 2: await self._barge(text)
+            if lost or strong or final and len(w) >= 2: await self._barge(text)
             else: return
         elif self.speaking and not self.play_start:
             await self._barge(text)
@@ -346,7 +355,7 @@ class Call:
             for _ in range(2):
                 if self.turns:
                     t = self.turns.pop()                      # they never really heard it, so it doesn't count as said
-                    if t["who"] == "agent": self.used.subtract(l for l in t.get("lines", ()) if l != "live")
+                    if t["who"] == "agent" and not t.get("replay"): self.used.subtract(l for l in t.get("lines", ()) if l != "live")
             self.log("rejoined", N.redact(u[1]))
             await self.send(t="rejoin")
         self.undo = None
@@ -359,6 +368,7 @@ class Call:
         # "TCS में" and "HDFC का" are whole answers, not half sentences
         if w and w[-1] in HESITANT and not (st in ("company", "loans") and w[-1] in SHORT_ANSWER_END): return C.HOLD_HESITANT
         if st in ("wa_a", "wa_b", "wa_c", "wa_other", "alt_confirm", "loans") and is_backchannel(text): return C.HOLD_CONSENT
+        if len(w) == 1 and A.kind(text): return C.HOLD_CONSENT      # "kya..." may still become "kya rate hai"
         if len(w) <= 3 and rules(text, st): return C.HOLD_COMPLETE
         if rules(text, st) or COMPLETE.search(text): return C.HOLD_SENTENCE
         return C.HOLD_DEFAULT
@@ -381,22 +391,32 @@ class Call:
         if asks and (not out or min(self.used[l] for l in asks) < 2): out.append((min(asks, key=lambda l: self.used[l]), {}))
         return Turn(out or [("hold", {})], None, turn.actions)
 
+    def missed_answer(self, text: str) -> bool:
+        """The same question word for word, right after we answered it: they missed the answer. Once; after that they want a better one."""
+        past = self.turns[-2:]
+        return len(past) == 2 and past[0]["who"] == "customer" and past[1]["who"] == "agent" and not past[1].get("replay") and past[0].get("q") not in DISPUTES and bool(past[0].get("q")) and A.echoed(text, past[0]["text"])
+
     def _prepare(self, text: str):
         """What the plain rules make of it, tried on a copy. Safety lines and goodbyes stay as approved; the rest goes to the model with a draft."""
         d, r = copy.deepcopy(self.dlg), rules(text, self.dlg.stage)
+        if (r is None or r.q not in DISPUTES) and self.missed_answer(text): r = NLU("repeat", self.turns[-2]["q"])
+        if r and r.intent == "repeat" and d.missed >= 2 and d.stage != "closing" and not A.sound(text): r = NLU("question", "explain")      # said twice and heard: other words now
         if self.cut and r is None and len(toks(text)) <= 3 and fallback(text, self.dlg.stage).intent == "unclear": r = NLU("unclear")      # a scrap of noise cut her off
         if r and (r.intent == "repeat" or r.intent == "unclear" and self.cut): return r, None
         draft = ""
         if r:
             t = d.handle(copy.deepcopy(r), text)
             if t.end or not t.lines or any(l[0] in W.KEEP for l in t.lines): return r, None
-            if not C.LLM_ALWAYS and not several(text) and not (r.q == "company" and R_HOURS.search(text)) and r.intent != "unclear" and r.q != "other" and self.fresh(t): return r, None      # the script has it: no model call
+            if not C.LLM_ALWAYS and not several(text) and not (r.q == "company" and R_HOURS.search(text)) and r.intent != "unclear" and r.q != "other" and self.fresh(t) and not (r.q == "explain" and any(l[0] == "free" for l in t.lines)): return r, None      # the script has it: no model call
             draft = " ".join(d.text(l)[0] for l in t.lines)
-        return r, {"rule": r, "draft": draft, "hints": [] if draft else [render(l, d.sir, d.en, d.hi)[0] for q in topics(text) if (l := "q_amount_plan" if q == "amount" else ANSWERS.get(q))], "pitch": self.dlg.stage == "opening" and not self.dlg.pitched and bool(r and r.intent in ("yes", "info")), "history": [(t["who"], self.heard.get(id(t), t["text"])) for t in self.turns], "lang": "en" if d.en else "plain" if d.hi else "", "pace": d.pace or self.dlg.pace,
+        return r, {"rule": r, "draft": draft, "explain": " ".join(d.text(l)[0] for l in self.dlg.point) if (m := r or once_more(text)) and m.q == "explain" else "", "hints": [] if draft else [render(l, d.sir, d.en, d.hi)[0] for q in topics(text) if (l := "q_amount_plan" if q == "amount" else ANSWERS.get(q))], "pitch": self.dlg.stage == "opening" and not self.dlg.pitched and bool(r and r.intent in ("yes", "info")), "history": [(t["who"], self.heard.get(id(t), t["text"])) for t in self.turns], "lang": "en" if d.en else "plain" if d.hi else "", "pace": d.pace or self.dlg.pace,
                    "sir": d.sir, "said": self.said, "last": " ".join(self.dlg.text(l)[1] for l in self.dlg.last)}
 
     def _own_words(self, turn: Turn, u: NLU) -> Turn:
         """Swap the approved lines for the model's reply where that is safe. Where the call goes was already decided by the state machine."""
+        if turn.replay:                                        # they did not hear it: the same words, whatever the model wrote
+            if u.say: u.say.close()
+            return turn
         if u.say is None: return self._unrepeat(turn) if C.LLM_SPEAKS else turn
         st = self.dlg.stage
         if u.say.en != self.dlg.en:                            # the language changed on this very turn: the script line is in the right one
@@ -413,7 +433,7 @@ class Call:
         if st == "opening" and u.q: wrong = u.asks not in ("none", "", "permission") or self.used["open_short"] + self.used["again_opening"] > 0      # she has just answered them: no "one minute please" on top of it
         elif u.asks not in ("none", ""): need = turn.lines[-1][0] if turn.lines[-1][0] not in ("free", "open_short", "again_opening") else RE_ASK.get(st)    # used if her own question is wrong or gets blocked
         self.dlg.asking = False                                # true only once she has actually spoken the question
-        return Turn([("live", {"say": u.say, "asks_ok": u.asks in want, "drop_q": wrong, "ask": need, "backup": self._unrepeat(turn).lines, "long": any(l[0] in ("pitch1", "pitch_quick") for l in turn.lines)})], None, turn.actions)
+        return Turn([("live", {"say": u.say, "asks_ok": u.asks in want, "drop_q": wrong, "explain": u.q == "explain", "ask": need, "backup": self._unrepeat(turn).lines, "long": any(l[0] in ("pitch1", "pitch_quick") for l in turn.lines)})], None, turn.actions)
 
     def think(self, text: str, wait: float = 0) -> asyncio.Task:
         """One understanding per wording. A partial transcript that matches the final one has already done the work."""
@@ -473,7 +493,9 @@ class Call:
                            "t": round(time.perf_counter() - self.t0, 2)})
         await self.send(t="heard", text=N.redact(text), final=True)
         cut, stage = self.cut, self.dlg.stage
+        self.dlg.cut = cut
         turn = self._own_words(self.dlg.handle(u, text), u)
+        if turn.lines and turn.lines[0][0] != "live": self.dlg.last = turn.lines      # what she really says, in case they ask for it again
         if u.intent == "unclear" and cut and not turn.end and self.dlg.stage == stage:      # carry on from the line that was cut, as a person would
             turn = Turn([("open_short", {})] if stage == "opening" else cut, None, turn.actions)
             self.log("resumed", [l[0] for l in turn.lines])

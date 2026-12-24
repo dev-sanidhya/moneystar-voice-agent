@@ -6,7 +6,7 @@ The LLM only classifies and extracts. It never decides rates, never picks the ne
 from __future__ import annotations
 import asyncio, json, re, time
 from dataclasses import dataclass, field
-from . import config as C, knowledge as KB, numbers as N
+from . import again as A, config as C, knowledge as KB, numbers as N
 
 INTENTS = ("yes no info busy not_interested question dnc wrong_person human abusive repeat hold unclear goodbye away").split()
 QUESTIONS = {
@@ -22,6 +22,7 @@ QUESTIONS = {
     "benefit": "why should I take this, what is in it for me", "told": "complains that we already asked this or that they already told us",
     "rude": "irritated, sarcastic or insulting without swearing, wants us to stop wasting time", "hurry": "wants it short or fast", "slow": "wants us to speak slower",
     "smalltalk": "how are you, compliments, personal chat with the caller",
+    "explain": "heard you but did not understand what you just said, wants it explained again or more simply",
     **KB.QUESTIONS,
     "other": "any other loan question",
 }
@@ -64,7 +65,7 @@ Intent guide:
 yes = agrees or gives permission. no = plain no to the last question. info = gives the information asked for.
 busy = can't talk now, driving, meeting, call later. not_interested = doesn't want the offer, wants to stop.
 dnc = says never call again, remove my number, or threatens a complaint about calls (even without saying "don't call"). wrong_person = wrong number, no such person here. away = someone else or a child answered, the person is not available now.
-human = wants a real person, senior or manager. abusive = swearing at the caller. repeat = didn't hear, say it again.
+human = wants a real person, senior or manager. abusive = swearing at the caller. repeat = did not HEAR you ("kya bola?", "awaaz nahi aayi", "phir se boliye"): the same words will be played again. Heard but did not UNDERSTAND ("samajh nahi aaya", "matlab?") is question explain, never repeat.
 hold = asks to wait a moment. goodbye = ending the call politely. unclear = noise or meaningless.
 question = the main thing is a question. If they answer AND ask, use the answer's intent and also set q.
 "Fresh loan nahi chahiye, purani EMI kam karni thi" is question oldemi, not not_interested.
@@ -85,7 +86,6 @@ R_BOT = re.compile(r"\b(robot|bot|ai|recording|machine|computer)\b|(rabbit|र�
 R_BUSY = re.compile(r"\b(busy|baad mein|later|meeting|driving|drive)\b|बिजी|व्यस्त|बाद में|मीटिंग|गाड़ी चला|ड्राइव", re.I)
 R_NOTINT = re.compile(r"not interested|interest nahi|(interested|इंटरेस्टेड|interest|इंटरेस्ट) नहीं|(loan|लोन) (nahi|नहीं) (chahiye|चाहिए)|(loan|लोन)?\s*नहीं चाहिए|nahi chahiye|जरूरत नहीं|ज़रूरत नहीं|(zaroorat|zarurat|jarurat|jaroorat|need) (hi )?nahi|no need|रहने (दो|दीजिए|दीजिये)|(rehne|rahne) (do|dijiye)|leave it|छोड़ (दो|दीजिए)", re.I)
 R_WRONG = re.compile(r"wrong number|गलत नंबर|रॉन्ग नंबर|galat number|गलत number|(yeh|ye|ये) (galat|गलत)|(kisi|किसी) (aur|और) ka number|no one by that name", re.I)
-R_REPEAT = re.compile(r"(फिर से|phir se|dobara|दोबारा).{0,6}(बोल|bol|बता)|(आवाज़|आवाज).{0,12}(नहीं|कट)|repeat|pardon|सुनाई नहीं|समझ नहीं", re.I)
 R_SELF = re.compile(r"self.?employ|business|बिज़नेस|बिजनेस|दुकान|व्यापार|धंधा|freelanc", re.I)
 R_SAL = re.compile(r"salar(y|ied)|सैलरी|सैलेरी|नौकरी|naukri|\bjob\b|जॉब", re.I)
 R_HOUSE = re.compile(r"house ?wife|हाउसवाइफ|गृहिणी|homemaker", re.I)
@@ -135,11 +135,32 @@ def instant(text: str, stage: str, w: list[str]) -> NLU | None:
     return None
 
 
+def told(text: str, stage: str) -> dict:
+    """What they told us along the way: "salaried hoon, kya poocha aapne?" is an answer first"""
+    t = N.norm(text); s = {k: v for k, v in details(text, stage).items() if k != "company" or stage == "company" and re.search(r"[a-z]", str(v))}
+    if stage in ("opening", "employment") and (R_SAL.search(t) or R_SELF.search(t)) and not R_Q.search(re.sub(A.WHAT_SAID, "", t)) and not re.search(r"slip|नहीं|nahi", t): s["employment"] = "self_employed" if R_SELF.search(t) else "salaried"
+    if stage in ("salary", "salary_band", "loans", "emi") and any(x >= 1000 for x in N.amounts(text)): s["amount"] = True
+    return s
+
+
 def lenders(t: str) -> str:
     return ", ".join(dict.fromkeys(m.group(0).upper() if len(m.group(0)) < 6 else m.group(0).title() for m in LENDERS.finditer(t)))
 
 
 R_DRIVING = re.compile(r"(गाड़ी|गाडी|कार|car|bike|बाइक|scooty|gaadi) .{0,8}(चला (रहा|रही)|chala (raha|rahi))|driving|ड्राइव (कर|पर)|ड्राइविंग", re.I)
+
+
+def once_more(text: str) -> NLU | None:
+    """They want the last thing again: the same words if they did not hear it, a simpler version if they did not follow it."""
+    t = N.norm(text)
+    if R_OTHERS.search(t) and not A.SOUND.search(t) and not A.AWAY.search(t): return None
+    if R_NOTINT.search(t) or R_ABUSE.search(t) or R_DNC.search(t) or R_WRONG.search(t) or R_HANGUP.search(t) or R_HOLD.search(t) and not A.SOUND.search(t) or says_send(t): return None
+    if re.search(r"बाद में|baad mein|\blater\b|call ?back|(कल|\bkal\b|शाम|shaam) .{0,12}(call|कॉल|बता|बोल|फोन|phone)", t) or R_BUSY.search(t) and not re.search(r"था|थी|\bth[ai]\b|\bwas\b", t): return None
+    if (R_SELF.search(t) or re.search(r"बेच|\bsell|engineer|इंजीनियर", t)) and not A.SAY_AGAIN.search(t) and not A.WHAT_SAID.search(t): return None      # "mera volume business hai"
+    k = A.kind(text)
+    if not k or k == "explain" and re.search(r"\bplan\b|प्लान|offer|ऑफर|scheme|स्कीम|इसमें|ismein|isme\b", t): return None      # "explain this plan": that has its own answer
+    q = next((q for q, rx in _FQ if q not in NO_HINT | {"what", "why", "who"} and rx.search(t)), None)
+    return NLU("repeat", q) if k == "repeat" else NLU("question", q or "explain")
 
 
 def rules(text: str, stage: str) -> NLU | None:
@@ -156,6 +177,7 @@ def rules(text: str, stage: str) -> NLU | None:
         return NLU("question", "who")
     if (R_SENS.search(N.norm(text)) or "hidden]" in N.redact(text)) and stage not in ("alt_number", "alt_confirm"):
         return NLU("question", "sensitive")
+    if stage == "alt_number" and len(w) <= 12 and len(N.digits(text)) < 3 and (m := once_more(text)): return m
     if stage == "alt_number":
         if len(N.digits(text)) >= 3:
             return NLU("info")
@@ -166,8 +188,9 @@ def rules(text: str, stage: str) -> NLU | None:
         return NLU("question", "lang")
     if stage == "salary" and len(w) <= 6 and not N.amounts(text) and bool(N.MONTHLY.search(text)) != bool(N.ANNUAL.search(text)) and not R_Q.search(text):
         return NLU("info")                                   # "mahine ka"
+    if len(w) <= 12 and (m := once_more(text)) and not set(told(text, stage)) and (m.intent == "repeat" or m.q == "explain"): return m
     if R_OTHERS.search(N.norm(text)): return None             # about their wife, brother, friend: a keyword would mislead
-    if R_AUDIO.search(N.norm(text)): return NLU("repeat")     # "volume kam ho gaya": say it again
+    if R_AUDIO.search(N.norm(text)) and not says_send(text) and not A.HEARD.search(N.norm(text)) and not R_BUSY.search(N.norm(text)) and not R_SELF.search(text): return NLU("repeat")     # "volume kam ho gaya": say it again
     if stage == "callback" and (c := clock(text)): return NLU("info", slots={"when": c})
     quick = instant(text, stage, w)
     if quick: return quick
@@ -347,8 +370,8 @@ def fallback(text: str, stage: str) -> NLU:
     if q == "charges" and "salary" in t: q = None
     if stage in ("wa_a", "wa_b", "wa_c", "wa_other") and R_OTHERNUM.search(t): return F("info", other_number=True)
     if stage == "opening" and when(t) and re.search(r"कर(ना|िए|ो|\b)|call", t): return F("busy", when=when(t))
-    if q == "what" and stage != "opening": return F("question", "what")       # "samajh nahi aaya": explain it simply, don't replay it
-    if R_REPEAT.search(t) or re.search(r"क्या (बोला|कहा)|kya bola", t): return F("repeat")
+    if m := once_more(text): m.src = "fallback"; return m
+    if q == "what" and stage != "opening": return F("question", "what")
     if R_HOLD.search(t): return F("hold")
     # details
     if R_HOUSE.search(t) or re.search(r"घर (संभाल|सम्भाल)", t): s["employment"] = "housewife"
@@ -502,6 +525,10 @@ def settle(u: NLU, text: str, stage: str) -> NLU:
     for k, v in details(text, stage).items():
         if k == "salary": u.slots[k] = v
         else: u.slots.setdefault(k, v)
+    if u.intent in ("repeat", "unclear", "question", "no", "yes", "info", "hold") and not set(u.slots) - {"gender", "lang"} and (m := once_more(text)):
+        if m.intent == "repeat": return NLU("repeat", m.q, src=u.src, ms=u.ms)      # the words settle it: did not hear
+        if u.intent != "question" or u.q in (None, "other", "what"): u.intent, u.q = "question", m.q
+    if u.intent == "repeat": u.q = None
     if u.intent == "unclear" and set(u.slots) - {"gender"}: u.intent = "info"
     if u.intent == "not_interested" and stage == "opening" and R_CURIOUS.search(t) and not R_NOTINT.search(t) and not u.q:
         u.intent = "yes"                                    # "no loan right now, but what exactly is this plan?"
@@ -565,7 +592,7 @@ def topics(text: str) -> list[str]:
     return list(dict.fromkeys(q + ["fixed"] * ("after3" in q)))[:2]            # will it go up later: true of one format, not of the other
 
 
-NO_HINT = {"sensitive", "offtopic", "bot", "told", "rude", "slow", "hurry", "smalltalk", "distress", "lang", "emi"}
+NO_HINT = {"explain", "sensitive", "offtopic", "bot", "told", "rude", "slow", "hurry", "smalltalk", "distress", "lang", "emi"}
 
 
 class Brain:

@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
-from . import config as C, knowledge as KB, numbers as N
+from . import again as A, config as C, knowledge as KB, numbers as N
 from .nlu import NLU, R_MAYBE, R_NOTINT, when as time_in, R_ANYLANG, R_ABUSE, R_BOT, R_DISTRESS, R_WHATIF, R_NOSEND, R_YAHI, YES_CORE, hindi_time, language, says_send, toks, unsure, HINDI_WORD, _FQ, R_DAY
 from .script import DIGITS, DIGITS_EN, render
 
@@ -13,12 +13,18 @@ class Turn:
     lines: list[tuple[str, dict]] = field(default_factory=list)
     end: str | None = None                       # outcome when the call ends after these lines
     actions: list[dict] = field(default_factory=list)
+    replay: bool = False                         # the same words again: never swapped for something new
+    slow: bool = False                           # and a little slower: the second time they did not hear
 
 
+# said around the point, not the point itself: never what "say that again" is about
+ASIDE = {"hold", "unclear", "silence1", "told_ok", "quick_ok", "hindi_ok", "q_lang", "q_lang_no", "slow_ok", "rude_ok"}
+REPLAY_WORDS = 80                                # an answer with its question. A reply up to this long is said again in full; the pitch is twice that
+PLAN = ("open", "pitch", "a_benefit", "a_noloan", "k_benefit", "q_bt")      # "samajh nahi aaya" after these: the plan itself, simply
 ANSWERS = {"diff": "q_diff", "why": "q_why", "cibil": "q_cibil", "noslip": "q_noslip", "time": "q_time", "oldemi": "q_oldemi",
            "bot": "q_bot", "who": "q_who", "fraud": "q_fraud", "source": "q_source", "charges": "q_charges", "bt": "q_bt", "lang": "q_lang",
            "guarantee": "q_guarantee", "distress": "q_distress", "sensitive": "q_sensitive", "offtopic": "q_offtopic", "hurry": "pitch_quick", "tenure": "q_tenure", "negotiate": "q_negotiate",
-           "why_slip": "k_why_slip", "why_ask": "k_why_ask", "benefit": "k_benefit", "smalltalk": "small_ok", "told": "told_ok", "rude": "rude_ok", "slow": "slow_ok",
+           "why_slip": "k_why_slip", "why_ask": "k_why_ask", "benefit": "k_benefit", "smalltalk": "small_ok", "told": "told_ok", "rude": "rude_ok", "slow": "slow_ok", "explain": "k_what",
            **{k: f"k_{k}" for k in KB.K}, "other": "q_advisor"}
 # for customers on the link or form (cases B and C), the overdraft plan's limits and papers don't apply
 LINK_ANSWERS = {"amount": "q_amount_link", "limit": "q_amount_link", "docs": "q_time", "next": "q_time"}
@@ -56,11 +62,25 @@ class Dialogue:
         self.human = False
         self.wa_stage = None
         self.alt = ""
-        self.last: list[tuple[str, dict]] = []
+        self.point: list[tuple[str, dict]] = []     # what she last said that matters: this is what gets said again
+        self.last = []
+        self.topic: str | None = None               # what they asked last
+        self.answered: dict[str, tuple] = {}        # the answer each question got, so a missed one can be said again
+        self.missed = 0                             # how many times running they have not heard us
+        self.check = False                          # she has just asked "can you hear me?"
+        self.cut: list | None = None                # the lines still to come when they cut in. []: a live reply was cut
         self.ended: str | None = None
         self.actions: list[dict] = []
 
     # ---- helpers
+    @property
+    def last(self) -> list[tuple[str, dict]]: return self._last
+
+    @last.setter
+    def last(self, lines):
+        self._last = lines
+        if main := [l for l in lines if l[0] not in ASIDE]: self.point = main
+
     def text(self, line: tuple[str, dict]) -> tuple[str, str]:
         lid, kw = line
         return (kw["tts"], kw["show"]) if lid == "free" else render(lid, self.sir, self.en, self.hi, **kw)
@@ -100,6 +120,32 @@ class Dialogue:
         if n > 3 and before: return self._t(*before)
         if n == 1 or st not in AGAIN: return self._t(*before, RE_ASK.get(st) if n % 2 or not before else None)
         return self._t(*before, AGAIN[st] if n % 2 == 0 or not before else None)      # every other time just answer, and let them talk
+
+    # ---- the same thing again
+    def _asks(self, line) -> bool: return self.text(line)[0].rstrip().endswith("?")
+
+    def replay(self, text: str = "", q: str | None = None) -> Turn:
+        """They did not hear: the very same lines. All of a short reply; of a long one, from the line they lost."""
+        p, words = self.point or [("open", {})], lambda ls: sum(len(self.text(l)[0].split()) for l in ls)
+        if q in self.answered and not (q == self.topic and p[0][0] == "free"):      # "rate kitna bola tha?": the answer they mean, then back to our question
+            p = [self.answered[q], *[l for l in p[-1:] if self._asks(l) and l != self.answered[q]]]
+        elif text and A.QUESTION.search(text) and self._asks(p[-1]): p = p[-1:]
+        elif words(p) > REPLAY_WORDS and not A.ALL.search(text):
+            if self.cut: p = p[-len(self.cut):]
+            elif not A.sound(text) and not A.AWAY.search(N.norm(text)): p = p[-1:]
+        if self.cut is not None and self.stage in RE_ASK and not any(self._asks(l) for l in p):      # cut off before she got to her question
+            p = [*p, (RE_ASK[self.stage], {})]; self.asking = True
+        self._last = p
+        return Turn(list(p), self.ended if self.stage == "closing" else None, replay=True, slow=self.missed == 2 and not self.pace)
+
+    def _explain(self) -> Turn:
+        """They heard, but did not follow. The model says it afresh; these lines are for when a simpler saved one exists, or the model is down."""
+        st, body = self.stage, [l for l in self.point if not self._asks(l) or l[0].startswith("open")]
+        self.said["explain"] = self.said.get("explain", 0) + 1
+        if any(l[0].startswith(PLAN) for l in body): body = [("k_what", {})]
+        if st == "alt_confirm": return self._t(self._check_line())
+        if body and st in RE_ASK: return self._again(body[0])
+        return self._t(AGAIN.get(st) or RE_ASK.get(st) or self.point[-1])      # only our question was unclear: ask it in simpler words
 
     def _monthly(self):
         self.lead["salary"], self.pend = self.pend, None
@@ -215,6 +261,20 @@ class Dialogue:
         if self.stage in DONE and u.intent == "yes" and not self.asking and not says_send(text):
             u = NLU("info", u.q, u.slots, u.reply, u.src, u.ms, u.say, u.asks)
         i, q, s = u.intent, u.q, dict(u.slots)
+        cut, self.cut, check, self.check = self.cut, None, self.check, False
+        if check and i != "repeat" and not q and A.here(text) and not says_send(text) and not (self.stage == "opening" and re.search(r"बोल|बता|bol|bata", text)):
+            i = "repeat"                                      # "haan, aa rahi hai": they can hear us, but have not heard the question
+        elif i == "repeat" and set(s) & {"employment", "salary", "salary_band", "annual", "big", "company", "has_loan", "emi"}: i = "info"      # an answer came with it
+        elif i == "repeat" and q and q not in self.answered and self.stage != "closing" and not A.sound(text): i = "question"      # "rate kya bola?", but we never gave one: answer it
+        if (i, q) != (u.intent, u.q): u = NLU(i, q, u.slots, u.reply, u.src, u.ms)
+        if i != "repeat": self.missed = 0
+        elif self.stage != "closing" or self.missed < 2:
+            self.missed, self.cut = self.missed + 1, cut
+            if self.missed > 2 and A.sound(text): return self.stuck()      # three times running: it is the line. Try another day
+            if self.missed > 2: i, q = "question", "explain"; u = NLU(i, q, {}, None, u.src, u.ms)      # they hear us well enough: the words are the trouble
+            else:
+                t = self.replay(text, q); self.cut = None
+                return t
         if self.stage == "closing":
             return self._closing(u, text)
         self._fill(s)
@@ -275,8 +335,6 @@ class Dialogue:
                 self.stage = "employment"                     # they went back to the conversation: so do we
                 self.human = False
                 return self._stage(i, s, text)
-            if i == "repeat":
-                return self._t("ask_callback_short")
             if not q:
                 return self._callback(s.get("when") or (text if i in ("info", "busy") else None), text)
         if i == "busy" and (q == "distress" or R_DISTRESS.search(text)):
@@ -285,8 +343,6 @@ class Dialogue:
             return self._callback(s.get("when"), text)
         if i == "hold":
             return self._t("hold")
-        if i == "repeat":
-            return self._t(*(self.last if len(self.last) == 1 else self.last[-1:]))
         if i == "not_interested" and q != "oldemi" and (R_DISTRESS.search(text) or q == "distress"):
             return self._t("q_distress", "bye", end="not_interested")
         if i == "not_interested" and q != "oldemi":
@@ -339,8 +395,11 @@ class Dialogue:
                 return self._t("quick_ok", {"wa_a": "a_wa_quick", "wa_b": "b_quick", "wa_c": "c_quick"}[st])
             if not useful: return self._again("quick_ok")
         if q == "slow":
-            return self._t("slow_ok", *[l for l in self.last if l[0] != "slow_ok"])
+            t = self._t("slow_ok", *self.point); t.replay = True      # too fast to catch: the same words, slower
+            return t
+        if q == "explain": return self._explain()
         ans = self._answer(u, text) if q != "hurry" else ("quick_ok", {})
+        self.answered[q], self.topic = ans, q
         if q == "rude":
             if self.said[q] == 2:                             # still annoyed: offer the way out ourselves
                 if st not in DONE: self.stage = self.wa_stage = "wa_c"
@@ -520,6 +579,7 @@ class Dialogue:
 
     def silence(self, n: int) -> Turn:
         if n == 1:
+            self.check = True
             return Turn([("silence1", {})])
         if n == 2:
             keep = self.last

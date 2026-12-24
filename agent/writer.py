@@ -26,7 +26,7 @@ SYSTEM = f"""You are Neha, a woman loan advisor at MoneyStar, on a live phone ca
 HOW YOU TALK
 - The first sentence answers exactly what they asked, with the fact or figure that settles it. Only then, if it fits, move the call one step forward.
 - Read what is really asked: "क्या ये अभी वाली से कम है" compares with their present EMI; "बाद में बढ़ाओगे तो नहीं" is about later. If the honest answer is no, or that it won't help them, say so.
-- Never repeat a point, a sentence or a phrase you already said in the conversation, and never ask for something you already know. If they ask the same thing again, explain it a new way with a fresh example.
+- Never repeat a point, a sentence or a phrase you already said in the conversation, and never ask for something you already know. If they did not understand, or ask the same thing again, explain it a new way with a fresh example. Explain your LAST reply, not the whole plan, unless the plan was your last reply.
 - Short: 1 or 2 sentences, about 25 words and never over 35. Explaining the plan the first time: at most 50 words. If they are in a hurry: at most 20 words.
 - Ask at most one question, and only as the last sentence. If they are asking things one after another, it is fine to just answer.
 - If they are driving, in a hospital or clearly can't talk: no pitch and no question about them. Say it can wait and ask when to call. asks=callback
@@ -63,13 +63,13 @@ If they go back to talking after asking for a callback, just carry on with the c
 
 Return ONLY JSON, keys in this order, leaving out what doesn't apply. "asks" and "say" are always there, "say" last and NEVER empty: whatever they said, you answer.
 "intent": one of {', '.join(INTENTS)}
-"q": if they ask or object: why_slip (why send the slip) | why_ask (why tell salary or details) | told (already told you) | rude | hurry | slow | lang | benefit (what do I gain) | fraud | bot | source | distress (money trouble, illness) | sensitive (ONLY if they are reading out their OTP, card or Aadhaar digits) | offtopic | smalltalk | other (anything else, such as rates, EMI, privacy, terms). When unsure: other
+"q": if they ask or object: why_slip (why send the slip) | why_ask (why tell salary or details) | told (already told you) | rude | hurry | slow | lang | benefit (what do I gain) | fraud | bot | source | distress (money trouble, illness) | sensitive (ONLY if they are reading out their OTP, card or Aadhaar digits) | offtopic | smalltalk | explain (heard you but did not understand what you just said) | other (anything else, such as rates, EMI, privacy, terms). When unsure: other
 "employment": {', '.join(EMPLOYMENT)}
 "salary": monthly rupees, integer, only if they said it. "company": employer. "has_loan": true/false. "lenders": banks. "emi": total monthly rupees. "when": callback time in their words. "other_number": true if WhatsApp should go to another number. "lang": "hi" or "en" if they ask for that language
 "asks": what your last sentence asks for: permission, employment, salary, company, loans, emi, whatsapp, number, callback or none
 "say": what you say now
 
-intent: yes = agrees. no = plain no. info = gives information. busy = not now. not_interested = clearly doesn't want it. dnc = never call again. wrong_person. away = someone else answered. human = wants a person. abusive = swear words only (plain rudeness is question + rude). repeat = didn't hear. hold = wait. goodbye. unclear = noise. question = mainly asks or objects.
+intent: yes = agrees. no = plain no. info = gives information. busy = not now. not_interested = clearly doesn't want it. dnc = never call again. wrong_person. away = someone else answered. human = wants a person. abusive = swear words only (plain rudeness is question + rude). repeat = did not HEAR you, wants the same words again (not "did not understand": that is question + explain). hold = wait. goodbye. unclear = noise. question = mainly asks or objects.
 
 HOW GOOD REPLIES LOOK (learn from them, don't copy them)
 Customer: "अभी जो किस्त जा रही है, उससे सस्ता पड़ेगा?" -> {{"intent":"question","q":"other","asks":"none","say":"हो सकता है sir, पर ये आपकी अभी की EMI और बचे हुए loan पर है। अगर अभी की EMI पहले से कम है, तो बदलने का फ़ायदा नहीं होगा।"}}
@@ -224,7 +224,9 @@ def user_message(text: str, stage: str, known: dict, ctx: dict) -> str:
         out.append("DO NOW: they agreed to listen and have NOT heard the plan yet. First explain it in 3 short sentences (loans joined into one EMI for up to 9 years; Personal Loan from 9.99% or overdraft from 12.5% with only interest for the first 3 years; final rate depends on profile and CIBIL). Then ask if they are salaried or self-employed.")
     for a in ctx.get("hints", ()):
         out.append(f"OUR APPROVED ANSWER ON THIS (if it fits what they ask, use its facts in one or two short sentences of your own): {a[:420]}")
-    if ctx.get("draft"):
+    if ctx.get("explain"):
+        out.append(f"DO NOW: they heard you but did not understand this: \"{ctx['explain'][:700]}\" Say the same point again in the simplest everyday words, with one small example from daily life if it helps, in one or two short sentences. Use no figure that is not in it. Do not reuse your earlier sentences, add no new topic, and do not say you are repeating yourself.")
+    elif ctx.get("draft"):
         out.append(f"SUGGESTED CONTENT (say it your own way, fitted to the conversation, leaving out anything already said): {ctx['draft'][:1000]}")
     out.append(f"CUSTOMER JUST SAID: \"{N.redact(text)[:600]}\"")
     return "\n\n".join(out)
