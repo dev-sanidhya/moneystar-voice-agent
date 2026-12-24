@@ -11,6 +11,8 @@ A copy of `../moneystar-voice-agent` that speaks in a voice cloned from one shor
     .venv/bin/python -m scripts.time_replies                                     # how long customers wait, about Rs 6 of the voice
 
 Nothing has to be recorded first: every line can be made live. `python -m scripts.clone prepare` saves the fixed lines, about Rs 30. What to read out for a sample: `RECORDING_SCRIPT.md`.
+After choosing or changing a voice: `python -m scripts.greetings` (natural greetings), then `scripts.clone prepare`. `python -m scripts.make_backgrounds` rebuilds the office sounds, `python -m scripts.sample_call` makes a sample call.
+
 Tests: `.venv/bin/python -m pytest -n 8`. `TTS=plivo` goes back to Koyal, `TTS=sarvam` to the rejected Sarvam voice.
 India servers (Enterprise plan): set `INWORLD_HTTP=https://api.in.inworld.ai` and the new key in `.env`, then make the voice again.
 

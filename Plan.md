@@ -158,8 +158,8 @@ Reported: loop on "dus lakh", lost context, thrown by "salary slip kyun bhejun",
 - Fixed-line numbers allow service and transactional calls only. MoneyStar sales calls need a 140 number with business KYC, or their ConVox SIP trunk.
 - Sources: plivo.com/docs/numbers/rent-india-numbers, plivo.com/docs/voice/concepts/india-calling, plivo.com/voice/pricing/in/
 
-## Branch voice-clone (24 Dec 2026)
-- A version of the agent that speaks in a cloned voice (Inworld TTS-2). `main` stays on Koyal. Hearing is still Mayna.
+## Cloned voice (24 Dec 2026)
+- The agent speaks in a cloned voice (Inworld TTS-2), on `main` since 24 Dec. `TTS=plivo` goes back to Koyal. Hearing is still Mayna.
 - AI-written answers: approved answers go to the model as hints, every sentence is checked, DeepSeek first with backups.
 - For many calls at once: Inworld conversations are closed after each reply, and the model is asked once per sentence.
 - Voices, recordings, call logs and keys are never committed. A fresh checkout needs its own voice (`scripts/clone.py`), made only with the speaker's consent.
@@ -169,3 +169,10 @@ Reported: loop on "dus lakh", lost context, thrown by "salary slip kyun bhejun",
 - Not heard and not understood are now two things (agent/again.py). Not heard: the very same words again, never a new version. Not understood: the same point in simpler words.
 - A "yes" to "can you hear me?" is not consent to send anything.
 - Tests: tests/test_again.py. Not tried by voice or on a phone line yet.
+
+## Sound, greeting and background, chosen by ear (24 Dec 2026)
+- Pace 0.92 (long lines 0.96, on request 0.84). The voice is mostly the phone sound (`web/handset.wav`) with 0.2 of the clear voice, so S stays clear.
+- Greetings are made running straight into her name and then cut (`scripts/greetings.py`): made on their own they sound sung.
+- Background: a quiet office that drifts at random into others and settles lower after the opening (`scripts/make_backgrounds.py`, `roomSound()` in `web/index.html`). The far-off voices are ready-made AI voices, scrambled.
+- `scripts/sample_call.py` makes a sample call with the page's own settings.
+- On a real phone line none of the page's sound applies: the bridge must add the background itself.
