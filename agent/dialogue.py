@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from . import config as C, knowledge as KB, numbers as N
-from .nlu import NLU, R_MAYBE, R_NOTINT, when as time_in, R_ANYLANG, R_ABUSE, R_BOT, R_DISTRESS, R_NOSEND, R_YAHI, YES_CORE, hindi_time, language, says_send, toks, unsure, HINDI_WORD, _FQ, R_DAY
+from .nlu import NLU, R_MAYBE, R_NOTINT, when as time_in, R_ANYLANG, R_ABUSE, R_BOT, R_DISTRESS, R_WHATIF, R_NOSEND, R_YAHI, YES_CORE, hindi_time, language, says_send, toks, unsure, HINDI_WORD, _FQ, R_DAY
 from .script import DIGITS, DIGITS_EN, render
 
 
@@ -295,7 +295,7 @@ class Dialogue:
             return self._t("bye", end="ended_by_customer")
 
         # someone in real trouble: stop selling, be kind, and make it easy to leave
-        if (q == "distress" or R_DISTRESS.search(text)) and not self.asked.get("distress") and self.stage != "callback":
+        if (q == "distress" or R_DISTRESS.search(text)) and not R_WHATIF.search(text) and not self.asked.get("distress") and self.stage != "callback":
             self.asked["distress"] = 1
             self.wants_wa, self.stage = False, "opening"
             return self._t("q_distress", "soft_ask")

@@ -5,14 +5,15 @@ from collections import Counter
 from datetime import datetime
 import numpy as np
 from . import config as C, numbers as N
-from .dialogue import AGAIN, RE_ASK, Dialogue, Turn
+from .dialogue import AGAIN, ANSWERS, RE_ASK, Dialogue, Turn
 from . import writer as W
-from .nlu import Brain, NLU, STOPWORDS, is_backchannel, rules, toks, fallback
+from .nlu import Brain, NLU, asks_too, several, topics, STOPWORDS, is_backchannel, rules, toks, fallback
 from . import store
 from .script import DIGITS, DIGITS_EN, render
 from .accent import spoken
 from .speech import STT, Voice
 
+R_HOURS = re.compile(r"(office|ऑफिस|दफ़्तर).{0,30}(खुल|बंद|time|कब|open|close)|saturday|sunday|शनिवार|रविवार|संडे", re.I)      # opening hours: not in our facts, so not the "who we are" line
 HESITANT = set("और aur तो toh to लेकिन lekin मतलब matlab कि ki मगर but and or या ya because क्योंकि um umm uh अम्म उम्म वो woh जो actually basically की का के में mein मेरी मेरा meri mera i my is था हम्म्म like".split())
 SHORT_ANSWER_END = {"में", "mein", "का", "की", "के", "ka", "ki"}
 COMPLETE = re.compile(r"(\?|है|हैं|हूँ|हूं|था|थी|hai|hoon|नहीं|दो|दीजिए|दीजिये|करना|चाहिए|रुपये|रुपए|हज़ार|हजार|लाख|thousand|lakh)\W*$", re.I)
@@ -20,7 +21,7 @@ COMPLETE = re.compile(r"(\?|है|हैं|हूँ|हूं|था|थी|h
 
 class Call:
     def __init__(self, ws, http, voice: Voice, brain: Brain, title="sir", phone=""):
-        self.ws, self.voice, self.brain = ws, voice, brain
+        self.ws, self.voice, self.brain = ws, voice.for_call() if voice else None, brain
         self.id = datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
         self.dlg = Dialogue(title, phone)
         self.stt = STT(http, self.on_stt, self.log)
@@ -106,6 +107,7 @@ class Call:
             if turn.end: self.finish(turn.end)
             return
         self.seq += 1
+        if self.voice: await self.voice.new_reply()
         self.marks, self.cut = [], None
         self.speaking, self.sent_bytes, self.play_start, self.now_pcm = True, 0, 0.0, bytearray()
         self.end_after = bool(turn.end)
@@ -214,6 +216,7 @@ class Call:
                 if i < len(texts) - 1: await out(gap(text))
             if not done: return await self._pcm(seq, gap(texts[-1]) if texts else b"")
             await self.send(t="end_of_turn", seq=seq)
+            await self.voice.new_reply()                        # Inworld counts an open conversation as a used slot, even while the customer talks: give it back
             # the browser reports when playback really ended; this is the safety net if it doesn't
             await asyncio.sleep(self.remaining() + 1.5)
             if self.speaking and self.seq == seq: await self.played(seq)
@@ -387,9 +390,9 @@ class Call:
         if r:
             t = d.handle(copy.deepcopy(r), text)
             if t.end or not t.lines or any(l[0] in W.KEEP for l in t.lines): return r, None
-            if not C.LLM_ALWAYS and r.intent != "unclear" and r.q != "other" and self.fresh(t): return r, None      # the script has it: no model call
+            if not C.LLM_ALWAYS and not several(text) and not (r.q == "company" and R_HOURS.search(text)) and r.intent != "unclear" and r.q != "other" and self.fresh(t): return r, None      # the script has it: no model call
             draft = " ".join(d.text(l)[0] for l in t.lines)
-        return r, {"rule": r, "draft": draft, "pitch": self.dlg.stage == "opening" and not self.dlg.pitched and bool(r and r.intent in ("yes", "info")), "history": [(t["who"], self.heard.get(id(t), t["text"])) for t in self.turns], "lang": "en" if d.en else "plain" if d.hi else "", "pace": d.pace or self.dlg.pace,
+        return r, {"rule": r, "draft": draft, "hints": [] if draft else [render(l, d.sir, d.en, d.hi)[0] for q in topics(text) if (l := "q_amount_plan" if q == "amount" else ANSWERS.get(q))], "pitch": self.dlg.stage == "opening" and not self.dlg.pitched and bool(r and r.intent in ("yes", "info")), "history": [(t["who"], self.heard.get(id(t), t["text"])) for t in self.turns], "lang": "en" if d.en else "plain" if d.hi else "", "pace": d.pace or self.dlg.pace,
                    "sir": d.sir, "said": self.said, "last": " ".join(self.dlg.text(l)[1] for l in self.dlg.last)}
 
     def _own_words(self, turn: Turn, u: NLU) -> Turn:
@@ -400,14 +403,15 @@ class Call:
             u.say.close(); return self._unrepeat(turn)
         if turn.end or not turn.lines or any(l[0] in W.KEEP for l in turn.lines) or st == "closing":
             u.say.close(); return self._unrepeat(turn)
-        if self.fresh(turn) and (u.intent == "unclear" or not C.LLM_ALWAYS and u.q is None and u.intent in ("yes", "no", "info", "busy", "human")):
+        if self.fresh(turn) and (u.intent == "unclear" or not C.LLM_ALWAYS and u.q is None and u.intent in ("yes", "no", "info", "busy", "human") and not (u.intent == "info" and asks_too(self.turns[-1]["text"]))):
             u.say.close(); return turn                         # they just answered: carry on with the script
-        if st == "opening" and u.asks in ("employment", "salary") and (u.intent in ("yes", "info") or u.q in ("lang", "hurry")):      # she has already explained the plan, for example while switching language
+        if st == "opening" and u.asks in ("employment", "salary") and u.intent in ("yes", "info", "question"):      # they are talking with her: that is the minute she asked for
             self.dlg.stage = st = "employment"
             self.dlg.pitched, self.dlg.asked["emp"] = True, 1
         want, need = W.ASKS.get(st, set()), None
         wrong = u.asks not in ("none", "") and u.asks not in want
-        if u.asks not in ("none", ""): need = turn.lines[-1][0] if turn.lines[-1][0] != "free" else RE_ASK.get(st)    # used if her own question is wrong or gets blocked
+        if st == "opening" and u.q: wrong = u.asks not in ("none", "", "permission") or self.used["open_short"] + self.used["again_opening"] > 0      # she has just answered them: no "one minute please" on top of it
+        elif u.asks not in ("none", ""): need = turn.lines[-1][0] if turn.lines[-1][0] not in ("free", "open_short", "again_opening") else RE_ASK.get(st)    # used if her own question is wrong or gets blocked
         self.dlg.asking = False                                # true only once she has actually spoken the question
         return Turn([("live", {"say": u.say, "asks_ok": u.asks in want, "drop_q": wrong, "ask": need, "backup": self._unrepeat(turn).lines, "long": any(l[0] in ("pitch1", "pitch_quick") for l in turn.lines)})], None, turn.actions)
 
@@ -509,7 +513,7 @@ class Call:
                 self.finish(self.dlg.ended)
 
     async def run(self):
-        stt = asyncio.create_task(self.stt.run())
+        stt, ready = asyncio.create_task(self.stt.run()), asyncio.create_task(self.voice.open())
         dog = None
         try:
             await self.send(t="connected", id=self.id)
@@ -521,7 +525,7 @@ class Call:
         finally:
             for t in (dog, self.speak_task, self.eval_task, self.early and self.early[2]):
                 if t: t.cancel()
-            self.stt.close()
+            self.stt.close(); ready.cancel(); await self.voice.close()
             try: await asyncio.wait_for(stt, 2)
             except (asyncio.TimeoutError, asyncio.CancelledError): stt.cancel()
             try: self.save()
@@ -550,7 +554,7 @@ class Call:
         out = {"id": self.id, "mic": gate.levels() if gate else None, "outcome": self.outcome, "seconds": round(time.perf_counter() - self.t0, 1), "lead": lead, "actions": [{**a, "to": mask(a["to"])} if "to" in a else a for a in self.dlg.actions],
                "latency_ms": {"p50": lat[len(lat) // 2], "max": lat[-1], "all": self.latency} if lat else None,
                "usage": {"stt_seconds": round(self.stt.billed, 1), "stt_inr": round(self.stt.billed / 3600 * 9, 3),
-                         "tts_chars_if_not_cached": spoken, "tts_inr_if_not_cached": round(spoken / 1000 * 0.65, 3), "llm_calls": self.llm_calls, "tts_live_chars": self.live_chars, "llm_tokens": {k: sum(e["data"][k] for e in self.events if e["kind"] == "tokens") for k in ("in", "cached", "out")}},
+                         "tts_chars_if_not_cached": spoken, "tts_inr_if_not_cached": round(spoken / 1000 * C.TTS_INR, 3), "llm_calls": self.llm_calls, "tts_live_chars": self.live_chars, "llm_tokens": {k: sum(e["data"][k] for e in self.events if e["kind"] == "tokens") for k in ("in", "cached", "out")}},
                "turns": self.turns, "events": self.events}
         p = C.ROOT / "calls"
         p.mkdir(exist_ok=True)

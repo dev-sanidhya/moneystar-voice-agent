@@ -139,8 +139,12 @@ def lenders(t: str) -> str:
     return ", ".join(dict.fromkeys(m.group(0).upper() if len(m.group(0)) < 6 else m.group(0).title() for m in LENDERS.finditer(t)))
 
 
+R_DRIVING = re.compile(r"(गाड़ी|गाडी|कार|car|bike|बाइक|scooty|gaadi) .{0,8}(चला (रहा|रही)|chala (raha|rahi))|driving|ड्राइव (कर|पर)|ड्राइविंग", re.I)
+
+
 def rules(text: str, stage: str) -> NLU | None:
     """Only answers that can't mean anything else. Returns None when an LLM should look."""
+    if R_DRIVING.search(text) and len(text.split()) <= 14: return NLU("busy")      # no pitch to someone at the wheel: when shall I call?
     w = toks(text)
     if not w:
         return None
@@ -277,6 +281,7 @@ def says_send(text: str) -> bool:
 
 
 R_ALWAYS = re.compile(r"बार बार|baar baar|दोबारा|दुबारा|dobara|dubara|फिर से|phir se|कभी|kabhi|again|never|roz roz|रोज़? रोज़?", re.I)
+R_WHATIF = re.compile(r"(अगर|agar|\bif\b|कहीं|मान लो|maan lo).*|(गई|गयी|छूट|gayi|chhoot)\S* तो", re.I)      # "what if I lose my job" is a question, not trouble
 R_DISTRESS = re.compile(r"(job|naukri|नौकरी|जॉब).{0,12}(chali|chhoot|chhut|चली|छूट|lost)|lost my job|(emi|kist|किस्त|loan).{0,18}(nahi|नहीं) (bhar|de|भर|दे|chuka|चुका) (pa|पा)|can.?t pay|बीमार|hospital|bimaar", re.I)
 R_ANYLANG = re.compile(r"tamil|telugu|kannada|malayalam|bengali|bangla|marathi|gujarati|punjabi|odia|तमिल|तेलुगु|कन्नड़|मलयालम|बंगाली|मराठी|गुजराती|पंजाबी", re.I)
 R_ABUSE = re.compile(r"चूतिया|चूतिये|मादरच|बहनच|भोसड़ी|हरामी|हरामखोर|कमीने|गांडू|fuck|bastard|\bmc\b|\bbc\b|chutiya|madarch|behench|bhosdi|harami", re.I)
@@ -541,6 +546,28 @@ def settle(u: NLU, text: str, stage: str) -> NLU:
 WANTED = {"employment": ("employment", "salary"), "salary": ("salary", "salary_band", "annual", "big"), "salary_band": ("salary", "salary_band", "annual", "big"), "company": ("company",), "loans": ("has_loan", "lenders", "emi"), "emi": ("emi",)}
 
 
+class Blank(Exception): """The model understood, but had nothing to say that may be spoken"""
+
+
+def asks_too(text: str) -> bool:
+    """They told us something, and want an answer as well: "three loans, can you join them?", "but I already pay 8 percent" """
+    return bool(R_Q.search(text) or "?" in text or re.search(r"percent|परसेंट|प्रतिशत|%|(दोगे|करोगे|सकते हो|जाएगा|पाएगा|(जोड़|जोड|मिला|हटा|घटा|बढ़ा) (दो|दीजिए))\s*\W*$", text, re.I))
+
+
+def several(text: str) -> bool:
+    """They asked about more than one thing at once: one recorded answer would miss half of it"""
+    t = N.norm(text); return len(t.split()) >= 6 and len({q for q, rx in _FQ if q not in NO_HINT | {"why_slip", "why_ask", "noslip", "oldemi", "why", "who", "source"} and rx.search(t)}) > 1
+
+
+def topics(text: str) -> list[str]:
+    """What the customer's words are about, by plain rules: the model gets our approved answers on these"""
+    t = N.norm(text); q = [q for q, rx in _FQ if q not in NO_HINT and rx.search(t)]
+    return list(dict.fromkeys(q + ["fixed"] * ("after3" in q)))[:2]            # will it go up later: true of one format, not of the other
+
+
+NO_HINT = {"sensitive", "offtopic", "bot", "told", "rude", "slow", "hurry", "smalltalk", "distress", "lang", "emi"}
+
+
 class Brain:
     def __init__(self, session):
         self.http = session
@@ -575,7 +602,7 @@ class Brain:
         """Ask one provider for understanding and reply together. Returns as soon as the first checked sentence is ready."""
         from .writer import Reader
         ready, rd = asyncio.get_running_loop().create_future(), Reader()
-        extra = {**m["extra"], "temperature": 0.5}
+        extra = {**m["extra"], "temperature": 0.3}
         for k in ("max_tokens", "max_completion_tokens"):
             if k in extra: extra[k] = 700
 
@@ -595,6 +622,7 @@ class Brain:
                 if used: say.log("tokens", {"model": m["model"], "in": used.get("prompt_tokens", 0), "cached": (used.get("prompt_tokens_details") or {}).get("cached_tokens") or 0, "out": used.get("completion_tokens", 0)})
                 if not ready.done():
                     if rd.fields is None: raise ValueError(f"{m['name']}: no reply in the answer")
+                    if rd.fields.get("intent") in ("question", "info", "unclear", None): raise Blank(f"{m['name']}: blank")      # the next model is asked at once
                     ready.set_result(rd.fields)
             except asyncio.CancelledError: say.q.put_nowait(None); raise
             except Exception as e:
@@ -613,7 +641,7 @@ class Brain:
         if r is None and stage == "closing" or not self.llms: return await self.understand(text, stage, ctx.get("last", ""), known, log, {**ctx, "lang": "en" if ctx.get("lang") == "en" else "hi"})
         en = ctx.get("lang") == "en"
         mine = [x for w, x in ctx.get("history", []) if w == "customer"] + [text]
-        ctx = {**ctx, "sums": W.sums(mine[-6:])}
+        ctx = {**ctx, "sums": set() if stage in ("wa_b", "wa_c") else W.sums(mine[-6:])}      # those EMIs are for the 9 year plan, not for the small loan or the form
         msgs = [{"role": "system", "content": W.SYSTEM}, {"role": "user", "content": W.user_message(text, stage, known, ctx)}]
         extra, now = W.allowed(mine, known), time.monotonic()
         speakers = [m for m in C.SPEAKERS if m["key"]] or self.llms
@@ -630,13 +658,15 @@ class Brain:
                 for t in done:
                     name, say = pending.pop(t)
                     e = t.exception()
-                    self._score(name, not e, " 429" in str(e or ""), "per day" in str(e or ""))
+                    if not isinstance(e, Blank): self._score(name, not e, " 429" in str(e or ""), "per day" in str(e or ""))
                     if e: log("llm_error", {"provider": name, "error": str(e)[:200]}); waves -= 1; continue      # refused: the next one starts at once
                     if out is None:
                         d = t.result() or {}
                         u = clean(d, text, stage, en)
+                        if u.q == "sensitive" and not W.SECRET.search(text) and not re.search(r"\d{4}", N.digits(text) or ""): u.q = next(iter(topics(text)), "other")      # a worry about data is not someone reading out a card
                         if u.q == "other": u.reply = "-"        # it has read the whole conversation: keyword guesses don't overrule it
                         u = settle(u, text, stage)
+                        if u.q == "distress" and R_WHATIF.search(N.norm(text)): u.q = "other"
                         if r:
                             for k, v in u.slots.items(): r.slots.setdefault(k, v) if k in ("company", "has_loan", "lenders", "emi", "employment") and r.intent in ("info", "question") else None
                             u = r
